@@ -48,7 +48,7 @@ pub fn compile(manifest: bool) -> Result<(), Box<dyn std::error::Error>> {
         "preview" => ("app-icon-preview.ico", "Zed Preview"),
         "nightly" => ("app-icon-nightly.ico", "Zed Nightly"),
         // SUZURI: dev is Suzuri's release channel; the installer's shortcuts show this embedded icon.
-        _ => ("app-icon-suzuri.ico", "Suzuri"),
+        _ => ("app-icon-inkstone.ico", "Inkstone"),
     };
     let icon = std::path::PathBuf::from(ICON_DIR).join(icon_filename);
     let icon_escaped = icon.to_string_lossy().replace('\\', "\\\\");

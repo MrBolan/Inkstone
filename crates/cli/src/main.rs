@@ -31,10 +31,10 @@ use walkdir::WalkDir;
 
 use std::io::IsTerminal;
 
-// SUZURI: suzuri:// is Suzuri's own URL scheme (suzuri#140).
+// SUZURI: the CLI accepts the application URL scheme.
 const URL_PREFIX: [&'static str; 6] = [
     "zed://",
-    "suzuri://",
+    "inkstone://",
     "http://",
     "https://",
     "file://",
@@ -55,23 +55,23 @@ trait InstalledApp {
 }
 
 #[derive(Parser, Debug)]
-// SUZURI: the CLI installs as `suzuri` (see install_cli), so the help says so.
+// SUZURI: the CLI installs as `inkstone` (see install_cli), so the help says so.
 #[command(
-    name = "suzuri",
+    name = "inkstone",
     disable_version_flag = true,
-    before_help = "The Suzuri CLI binary.
-This CLI is a separate binary that invokes Suzuri.
+    before_help = "The Inkstone CLI binary.
+This CLI is a separate binary that invokes Inkstone.
 
 Examples:
-    `suzuri`
-          Simply opens Suzuri
-    `suzuri --foreground`
+    `inkstone`
+          Simply opens Inkstone
+    `inkstone --foreground`
           Runs in foreground (shows all logs)
-    `suzuri path-to-your-project`
-          Open your project in Suzuri
-    `suzuri -n path-to-file `
+    `inkstone path-to-your-project`
+          Open your project in Inkstone
+    `inkstone -n path-to-file `
           Open file/folder in a new window",
-    after_help = "To read from stdin, append '-', e.g. 'ps axf | suzuri -'"
+    after_help = "To read from stdin, append '-', e.g. 'ps axf | inkstone -'"
 )]
 struct Args {
     /// Wait for all of the given paths to be opened/closed before exiting.
@@ -822,19 +822,22 @@ fn prompt_open_behavior() -> Option<cli::CliBehaviorSetting> {
     }
 
     let blue = console::Style::new().blue();
-    // SUZURI: begin. The CLI installs as `suzuri` (see install_cli), so the prompt says so.
+    // SUZURI: begin. The CLI installs as `inkstone` (see install_cli), so the prompt says so.
     let items = [
         format!(
-            "Add to existing Suzuri window ({})",
-            blue.apply_to("suzuri --existing")
+            "Add to existing Inkstone window ({})",
+            blue.apply_to("inkstone --existing")
         ),
-        format!("Open a new window ({})", blue.apply_to("suzuri --classic")),
+        format!(
+            "Open a new window ({})",
+            blue.apply_to("inkstone --classic")
+        ),
     ];
 
     let prompt = format!(
         "Configure default behavior for {}\n{}",
-        blue.apply_to("suzuri <path>"),
-        console::style("You can change this later in Suzuri settings"),
+        blue.apply_to("inkstone <path>"),
+        console::style("You can change this later in Inkstone settings"),
     );
     // SUZURI: end
 

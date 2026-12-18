@@ -1,0 +1,74 @@
+#!/bin/bash
+set -euo pipefail
+
+root="$(cd "$(dirname "$0")/.." && pwd)"
+dest="${1:-$root/target/Inkstone.app}"
+[[ "$dest" = /* ]] || dest="$PWD/$dest"
+if [[ -e "$dest" || -L "$dest" ]]; then
+    echo "Destination already exists. Choose another .app path." >&2
+    exit 1
+fi
+cd "$root"
+profile="${INKSTONE_PROFILE:-release-fast}"
+case "$profile" in
+    dev) output=debug ;;
+    release-fast) output=release-fast ;;
+    *) echo "INKSTONE_PROFILE must be dev or release-fast" >&2; exit 1 ;;
+esac
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$root/target}"
+export CARGO_INCREMENTAL=0
+export CARGO_PROFILE_RELEASE_FAST_DEBUG=0 CARGO_PROFILE_RELEASE_FAST_STRIP=symbols CARGO_PROFILE_RELEASE_FAST_OPT_LEVEL=s
+# Use macOS Keychain with Inkstone's namespace, local Git and manual updates.
+# Only ZED_BUNDLE=true expects a Git executable shipped inside the bundle.
+export ZED_BUNDLE=local
+mkdir -p "$(dirname "$dest")"
+staging="$(mktemp -d "$(dirname "$dest")/.inkstone.XXXXXXXX")"
+trap 'rm -rf -- "$staging"' EXIT
+if [[ ! -s assets/licenses.md || Cargo.lock -nt assets/licenses.md ]]; then
+    # A failed generation must not leave a partial inventory in the asset cache.
+    script/generate-licenses "$staging/licenses.md"
+    mv "$staging/licenses.md" assets/licenses.md
+fi
+cargo build --locked --profile "$profile" -j "${CARGO_BUILD_JOBS:-6}" -p zed -p cli --features gpui_platform/runtime_shaders --bin zed --bin cli
+
+app="$staging/Inkstone.app"
+contents="$app/Contents"
+resources=crates/zed/resources
+mkdir -p "$contents/MacOS" "$contents/Resources" "$staging/Inkstone.iconset"
+cp "$CARGO_TARGET_DIR/$output/zed" "$CARGO_TARGET_DIR/$output/cli" "$contents/MacOS/"
+cp "$resources/Document.icns" "$contents/Resources/"
+cp "$resources/app-icon-inkstone.png" "$staging/Inkstone.iconset/icon_512x512.png"
+cp "$resources/app-icon-inkstone@2x.png" "$staging/Inkstone.iconset/icon_512x512@2x.png"
+for size in 16 32 128 256; do
+    sips -z "$size" "$size" "$resources/app-icon-inkstone@2x.png" --out "$staging/Inkstone.iconset/icon_${size}x${size}.png" >/dev/null
+    double=$((size * 2))
+    sips -z "$double" "$double" "$resources/app-icon-inkstone@2x.png" --out "$staging/Inkstone.iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$staging/Inkstone.iconset" -o "$contents/Resources/Inkstone.icns"
+python3 - "$contents" <<'PY'
+import plistlib, re, sys
+from pathlib import Path
+
+fragments = sorted(Path("crates/zed/resources/info").glob("*.plist"))
+info = plistlib.loads(b'<plist version="1.0"><dict>' +
+                      b''.join(file.read_bytes() for file in fragments) + b'</dict></plist>')
+version, = re.findall(r'pub const SUZURI_VERSION: &str = "([0-9.]+)";',
+                      Path('crates/suzuri_update/src/suzuri_update.rs').read_text())
+info.update(CFBundleName="Inkstone", CFBundleDisplayName="Inkstone",
+            CFBundleExecutable="zed", CFBundleIdentifier="io.github.MrBolan.Inkstone",
+            CFBundleShortVersionString=version, CFBundleVersion=version,
+            CFBundleInfoDictionaryVersion="6.0", CFBundlePackageType="APPL",
+            CFBundleIconFile="Inkstone.icns",
+            NSHighResolutionCapable=True, NSPrincipalClass="NSApplication",
+            LSMinimumSystemVersion="12.0", NSRequiresAquaSystemAppearance=False,
+            CFBundleURLTypes=[dict(CFBundleTypeRole="Editor", CFBundleURLSchemes=["inkstone"])])
+(Path(sys.argv[1]) / 'Info.plist').write_bytes(plistlib.dumps(info))
+PY
+script/inkstone-icon-catalog "$app"
+plutil -lint "$contents/Info.plist"
+script/verify-macos-document-types "$app"
+codesign --force --sign - "$contents/MacOS/cli"
+codesign --force --sign - "$app"
+codesign --verify --strict --deep --verbose=2 "$app"
+mv "$app" "$dest"
+printf 'Built %s\n' "$dest"

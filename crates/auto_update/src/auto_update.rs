@@ -314,6 +314,16 @@ pub fn init(client: Arc<Client>, cx: &mut App) {
 }
 
 pub fn check(_: &Check, window: &mut Window, cx: &mut App) {
+    if ReleaseChannel::try_global(cx) == Some(ReleaseChannel::Dev) {
+        drop(window.prompt(
+            gpui::PromptLevel::Info,
+            "Update Inkstone from source",
+            Some("Pull the latest changes from MrBolan/Inkstone and rebuild the app."),
+            &["OK"],
+            cx,
+        ));
+        return;
+    }
     if let Some(message) = option_env!("ZED_UPDATE_EXPLANATION")
         .map(ToOwned::to_owned)
         .or_else(|| env::var("ZED_UPDATE_EXPLANATION").ok())
@@ -364,13 +374,7 @@ pub fn release_notes_url(cx: &mut App) -> Option<String> {
         ReleaseChannel::Nightly => {
             "https://github.com/zed-industries/zed/commits/nightly/".to_string()
         }
-        // SUZURI: a dev build is a Suzuri release; its notes are on GitHub.
-        ReleaseChannel::Dev => {
-            let mut version = AutoUpdater::get(cx)?.read(cx).current_version();
-            version.pre = semver::Prerelease::EMPTY;
-            version.build = semver::BuildMetadata::EMPTY;
-            suzuri_update::release_page_url(&version)
-        }
+        ReleaseChannel::Dev => "https://github.com/MrBolan/Inkstone/commits/main/".to_string(),
     };
     Some(url)
 }

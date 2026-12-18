@@ -24,9 +24,9 @@ const CANT_INSTALL_DOCS_URL: &str = "https://zed.dev/docs/macos#cant-install-cli
 /// commonly because the user is not an admin.
 async fn install_script(cx: &AsyncApp) -> Result<Option<PathBuf>> {
     let cli_path = cx.update(|cx| cx.path_for_auxiliary_executable("cli"))?;
-    // Suzuri installs its own command name so it never clobbers a real Zed
+    // Inkstone installs its own command name so it never clobbers a real Zed
     // install's `zed` symlink.
-    let link_path = Path::new("/usr/local/bin/suzuri");
+    let link_path = Path::new("/usr/local/bin/inkstone");
     let bin_dir_path = link_path.parent().unwrap();
 
     // Don't re-create symlink if it points to the same CLI binary.
@@ -99,7 +99,7 @@ pub fn install_cli_binary(window: &mut Window, cx: &mut Context<Workspace>) {
             // The user dismissed the administrator prompt; nothing to do.
             Ok(None) => return Ok(()),
             Err(error) => {
-                log::error!("failed to install suzuri CLI: {error:#}");
+                log::error!("failed to install inkstone CLI: {error:#}");
                 workspace.update(cx, |workspace, cx| {
                     struct CliInstallFailed;
 
@@ -109,10 +109,10 @@ pub fn install_cli_binary(window: &mut Window, cx: &mut Context<Workspace>) {
                         |cx| {
                             cx.new(|cx| {
                                 MessageNotification::new(
-                                    "You can add `suzuri` to your PATH manually.",
+                                    "You can add `inkstone` to your PATH manually.",
                                     cx,
                                 )
-                                .with_title("Couldn't install the Suzuri CLI")
+                                .with_title("Couldn't install the Inkstone CLI")
                                 .more_info_message("Show me how")
                                 .more_info_url(CANT_INSTALL_DOCS_URL)
                             })
@@ -130,7 +130,7 @@ pub fn install_cli_binary(window: &mut Window, cx: &mut Context<Workspace>) {
                 Toast::new(
                     NotificationId::unique::<InstalledZedCli>(),
                     format!(
-                        "Installed `suzuri` to {}. You can launch Suzuri from your terminal.",
+                        "Installed `inkstone` to {}. You can launch Inkstone from your terminal.",
                         path.to_string_lossy(),
                     ),
                 ),
@@ -140,5 +140,7 @@ pub fn install_cli_binary(window: &mut Window, cx: &mut Context<Workspace>) {
         register_zed_scheme(cx).await.log_err();
         Ok(())
     })
-    .detach_and_prompt_err("Cannot install the Suzuri CLI", window, cx, |_, _, _| None);
+    .detach_and_prompt_err("Cannot install the Inkstone CLI", window, cx, |_, _, _| {
+        None
+    });
 }

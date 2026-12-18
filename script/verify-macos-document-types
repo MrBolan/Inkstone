@@ -55,6 +55,6 @@ def verify(info):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", nargs="?", type=Path, help="path to Suzuri.app")
+    parser.add_argument("app", nargs="?", type=Path, help="path to Inkstone.app")
     verify(read_info(parser.parse_args().app))
     print("OK: Finder associations for ipynb, tex, bib, pdf, py and md")

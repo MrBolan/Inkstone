@@ -69,8 +69,6 @@ Push-Location -Path crates/zed
 $channel = Get-Content "RELEASE_CHANNEL"
 $env:ZED_RELEASE_CHANNEL = $channel
 $env:RELEASE_CHANNEL = $channel
-# SUZURI: marks the build as installed, which is what lets a dev-channel
-# build update itself (see `ReleaseChannel::poll_for_updates`).
 $env:ZED_BUNDLE = "true"
 Pop-Location
 
@@ -309,22 +307,19 @@ function BuildInstaller {
             $appAppxFullName = "ZedIndustries.Zed.Nightly_1.0.0.0_neutral__japxn1gcva8rg"
         }
         "dev" {
-            # Suzuri branding: installer-facing values only. The mutex, exe
-            # name, AppUserModelID, and appx identity stay Zed's — they are
-            # contracts with the code and AppxManifest, not branding. The
-            # AppId GUID is Suzuri's own so installs never collide with a
-            # real Zed Dev.
-            $appId = "{{399CDA59-271B-4C3E-B9E8-C478EED45AA6}"
-            $appIconName = "app-icon-suzuri"
-            $appName = "Suzuri"
-            $appDisplayName = "Suzuri"
+            # Keep the installer identity and shortcuts separate from Suzuri.
+            $appId = "{{C90A1047-6481-4194-AAC5-3B4DA0FE20CD}"
+            $appIconName = "app-icon-inkstone"
+            $appName = "Inkstone"
+            $appDisplayName = "Inkstone"
+            # Keep the archive name expected by the inherited release workflow.
             $appSetupName = "suzuri-windows-$Architecture"
             # The mutex name here should match the mutex name in crates\zed\src\zed\windows_only_instance.rs
             $appMutex = "Zed-Editor-Dev-Instance-Mutex"
             $appExeName = "Zed"
-            $regValueName = "ZedDev"
-            $appUserId = "ZedIndustries.Zed.Dev"
-            $appShellNameShort = "S&uzuri"
+            $regValueName = "Inkstone"
+            $appUserId = "MrBolan.Inkstone"
+            $appShellNameShort = "&Inkstone"
             $appAppxFullName = "ZedIndustries.Zed.Dev_1.0.0.0_neutral__japxn1gcva8rg"
         }
         default {
@@ -354,8 +349,7 @@ function BuildInstaller {
         "Version"        = "$env:RELEASE_VERSION"
         "SourceDir"      = "$env:ZED_WORKSPACE"
         "AppxFullName"   = $appAppxFullName
-        # SUZURI: dev is Suzuri, which registers suzuri:// and leaves zed:// to Zed.
-        "UrlScheme"      = $(if ($channel -eq "dev") { "suzuri" } else { "zed" })
+        "UrlScheme"      = $(if ($channel -eq "dev") { "inkstone" } else { "zed" })
     }
 
     $defs = @()

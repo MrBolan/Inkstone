@@ -56,7 +56,7 @@ impl OpenUrlModal {
         // Handle zed:// URLs internally.
         // SUZURI: also Suzuri's own URL scheme (suzuri#140).
         if url.starts_with("zed://")
-            || url.starts_with("suzuri://")
+            || url.starts_with("inkstone://")
             || url.starts_with("zed-cli://")
         {
             OpenListener::global(cx).open(RawOpenRequest {

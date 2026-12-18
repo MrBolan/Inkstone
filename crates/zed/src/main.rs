@@ -5,8 +5,7 @@ mod reliability;
 mod watcher_debug;
 mod zed;
 
-// SUZURI: upstream asserts here that `paths::APP_NAME` matches the binary name.
-// Suzuri's `APP_NAME` is "Suzuri" while the binary stays `zed`, which the bundle
+// Inkstone keeps the internal binary name `zed`, which the bundle
 // scripts, CLI installer, release workflow, and remote server naming rely on.
 
 use agent_ui::AgentPanel;
@@ -285,12 +284,6 @@ fn main() {
                 process::exit(1);
             }
         }
-    }
-
-    // SUZURI: copy an existing user's state out of Zed's folders before anything
-    // creates Suzuri's. A custom data dir is the user's own, so it is left alone.
-    if args.user_data_dir.is_none() {
-        suzuri_migration::migrate_from_zed();
     }
 
     let file_errors = init_paths();
@@ -2273,8 +2266,7 @@ fn parse_url_arg(arg: &str, cx: &App) -> String {
         Err(_) => {
             if arg.starts_with("file://")
                 || arg.starts_with("zed://")
-                // SUZURI: Suzuri's own URL scheme (suzuri#140).
-                || arg.starts_with("suzuri://")
+                || arg.starts_with("inkstone://")
                 || arg.starts_with("zed-cli://")
                 || arg.starts_with("ssh://")
                 || parse_zed_link(arg, cx).is_some()

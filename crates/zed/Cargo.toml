@@ -300,13 +300,13 @@ repl = { workspace = true, features = ["test-support"] }
 
 
 [package.metadata.bundle]
-icon = ["resources/app-icon-suzuri@2x.png", "resources/app-icon-suzuri.png"]
-identifier = "app.suzuri.Suzuri"
-name = "Suzuri"
+icon = ["resources/app-icon-inkstone@2x.png", "resources/app-icon-inkstone.png"]
+identifier = "io.github.MrBolan.Inkstone"
+name = "Inkstone"
 osx_minimum_system_version = "12.0"
 osx_info_plist_exts = ["resources/info/*"]
 # SUZURI: its own scheme, so zed:// links on the web keep opening Zed (suzuri#140).
-osx_url_schemes = ["suzuri"]
+osx_url_schemes = ["inkstone"]
 
 [package.metadata.bundle-nightly]
 icon = ["resources/app-icon-nightly@2x.png", "resources/app-icon-nightly.png"]

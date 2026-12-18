@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-labelledby="title desc">
+  <title id="title">Inkstone</title>
+  <desc id="desc">A sweeping ivory brushstroke and a vermilion seal form a lowercase i on a dark inkstone.</desc>
+  <defs>
+    <linearGradient id="stone" x1="0" y1="0" x2=".45" y2="1">
+      <stop stop-color="#394851"/>
+      <stop offset=".48" stop-color="#1c2932"/>
+      <stop offset="1" stop-color="#10171e"/>
+    </linearGradient>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#89959c" stop-opacity=".65"/>
+      <stop offset=".5" stop-color="#55626a" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#050a0e" stop-opacity=".55"/>
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185.4" fill="url(#stone)"/>
+  <rect x="103" y="103" width="818" height="818" rx="182.4" fill="none" stroke="url(#rim)" stroke-width="6"/>
+  <g id="mark">
+    <path fill="#fff5df" d="M282 531 C347 464 457 395 542 391 C602 388 627 425 597 477 C566 531 493 614 471 669 C457 704 493 711 547 695 C622 672 695 626 775 565 C730 639 634 728 541 766 C468 797 388 799 347 751 C312 709 343 644 384 586 C416 540 463 484 466 470 C432 463 352 494 282 531 Z"/>
+    <path fill="#ff5838" d="M561 234 L673 218 Q692 216 694 236 L703 317 Q705 336 686 340 L576 356 Q557 357 555 339 L545 256 Q543 237 561 234 Z"/>
+  </g>
+</svg>

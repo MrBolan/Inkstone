@@ -7173,8 +7173,8 @@ fn open_markdown_link_from(
     });
     if has_scheme {
         // Through the OS, a zed:// link would reach Zed itself, since Suzuri
-        // registers suzuri:// instead. Both are Suzuri's own commands here.
-        if destination.starts_with("zed://") || destination.starts_with("suzuri://") {
+        // registers inkstone:// instead.
+        if destination.starts_with("zed://") || destination.starts_with("inkstone://") {
             window.dispatch_action(
                 Box::new(zed_actions::OpenZedUrl {
                     url: destination.into(),

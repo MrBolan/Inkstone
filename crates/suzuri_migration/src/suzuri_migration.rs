@@ -406,7 +406,7 @@ async fn handle_import_zed_settings(
                 gpui::PromptLevel::Warning,
                 "Import settings from Zed?",
                 Some(&format!(
-                    "Suzuri's settings, keymap, and tasks will be replaced with Zed's from {}. \
+                    "Inkstone's settings, keymap, and tasks will be replaced with Zed's from {}. \
                     Replaced files are kept with a {IMPORT_BACKUP_SUFFIX} suffix.",
                     legacy_config_dir.display()
                 )),
@@ -583,12 +583,9 @@ impl KeychainCredentials {
     }
 }
 
-/// The keychain item name for `url`. Zed names its items by the bare URL, so
-/// without a prefix Suzuri would share Zed's API keys and sign-in, and reading
-/// an item Zed created would make macOS ask for permission. No Suzuri release
-/// before this one wrote to the keychain, so nothing is stored under bare URLs.
+/// Keep Inkstone's Keychain items separate from both upstream applications.
 fn keychain_key(url: &str) -> String {
-    format!("suzuri:{url}")
+    format!("inkstone:{url}")
 }
 
 impl CredentialsProvider for KeychainCredentials {

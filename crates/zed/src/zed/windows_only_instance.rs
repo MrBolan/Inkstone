@@ -116,7 +116,7 @@ fn split_paths_and_urls(paths_or_urls: &[String]) -> (Vec<String>, Vec<String>) 
     for path in paths_or_urls {
         if path.starts_with("zed://")
             // SUZURI: Suzuri's own URL scheme (suzuri#140).
-            || path.starts_with("suzuri://")
+            || path.starts_with("inkstone://")
             || path.starts_with("http://")
             || path.starts_with("https://")
             || path.starts_with("file://")

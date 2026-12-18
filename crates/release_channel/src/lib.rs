@@ -199,16 +199,14 @@ impl ReleaseChannel {
 
     /// Returns whether we want to poll for updates for this [`ReleaseChannel`]
     pub fn poll_for_updates(&self) -> bool {
-        // SUZURI: dev is Suzuri's release channel. A bundled dev build updates
-        // itself from Suzuri's GitHub releases (see `auto_update`), while a
-        // `cargo run` build must never rsync a release over its target dir.
-        !matches!(self, ReleaseChannel::Dev) || option_env!("ZED_BUNDLE").is_some()
+        // Inkstone is built from source and must never install an upstream bundle.
+        !matches!(self, ReleaseChannel::Dev)
     }
 
     /// Returns the display name for this [`ReleaseChannel`].
     pub fn display_name(&self) -> &'static str {
         match self {
-            ReleaseChannel::Dev => "Zed Dev",
+            ReleaseChannel::Dev => "Inkstone",
             ReleaseChannel::Nightly => "Zed Nightly",
             ReleaseChannel::Preview => "Zed Preview",
             ReleaseChannel::Stable => "Zed",
@@ -230,7 +228,7 @@ impl ReleaseChannel {
         if cfg!(target_os = "windows") {
             // Must match the AppUserModelID on the Windows installer's shortcuts.
             match self {
-                ReleaseChannel::Dev => "ZedIndustries.Zed.Dev",
+                ReleaseChannel::Dev => "MrBolan.Inkstone",
                 ReleaseChannel::Nightly => "ZedIndustries.Zed.Nightly",
                 ReleaseChannel::Preview => "ZedIndustries.Zed.Preview",
                 ReleaseChannel::Stable => "ZedIndustries.Zed",
@@ -241,7 +239,7 @@ impl ReleaseChannel {
             match self {
                 // SUZURI: dev is Suzuri's release channel. Matches the bundle identifier
                 // and the .desktop file bundle-linux installs, so compositors find the icon.
-                ReleaseChannel::Dev => "app.suzuri.Suzuri",
+                ReleaseChannel::Dev => "io.github.MrBolan.Inkstone",
                 ReleaseChannel::Nightly => "dev.zed.Zed-Nightly",
                 ReleaseChannel::Preview => "dev.zed.Zed-Preview",
                 ReleaseChannel::Stable => "dev.zed.Zed",

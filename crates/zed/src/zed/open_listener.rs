@@ -155,9 +155,9 @@ impl OpenRequest {
         }
 
         for url in request.urls {
-            // SUZURI: suzuri:// is Suzuri's registered scheme (suzuri#140); every
-            // handler below matches zed://, which Suzuri still accepts.
-            let url = match url.strip_prefix("suzuri://") {
+            // SUZURI: inkstone:// is the registered scheme. Every
+            // handler below matches zed://, which Inkstone still accepts.
+            let url = match url.strip_prefix("inkstone://") {
                 Some(rest) => format!("zed://{rest}"),
                 None => url,
             };
@@ -1775,7 +1775,7 @@ mod tests {
         }
     }
 
-    // SUZURI: Suzuri registers suzuri:// with the OS (suzuri#140), so those
+    // SUZURI: Inkstone registers inkstone:// with the OS, so those
     // links must reach the same handlers as zed://.
     #[gpui::test]
     fn test_parse_suzuri_scheme_urls(cx: &mut TestAppContext) {
@@ -1794,10 +1794,10 @@ mod tests {
         };
 
         assert!(matches!(
-            parse("suzuri://", cx).kind,
+            parse("inkstone://", cx).kind,
             Some(OpenRequestKind::FocusApp)
         ));
-        match parse("suzuri://settings/theme", cx).kind {
+        match parse("inkstone://settings/theme", cx).kind {
             Some(OpenRequestKind::Setting { setting_path }) => {
                 assert_eq!(setting_path.as_deref(), Some("theme"))
             }

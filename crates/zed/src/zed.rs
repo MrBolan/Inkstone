@@ -1289,8 +1289,8 @@ fn register_actions(
         })
         .register_action(|_, _: &install_cli::RegisterZedScheme, window, cx| {
             cx.spawn_in(window, async move |workspace, cx| {
-                // SUZURI: Suzuri claims its own scheme; zed:// stays with Zed (suzuri#140).
-                cx.update(|_, cx| cx.register_url_scheme("suzuri"))?.await?;
+                // Register only Inkstone links so existing editor associations stay intact.
+                cx.update(|_, cx| cx.register_url_scheme("inkstone"))?.await?;
                 workspace.update_in(cx, |workspace, _, cx| {
                     struct RegisterZedScheme;
 
@@ -1298,7 +1298,7 @@ fn register_actions(
                         Toast::new(
                             NotificationId::unique::<RegisterZedScheme>(),
                             format!(
-                                "suzuri:// links will now open in {}.",
+                                "inkstone:// links will now open in {}.",
                                 ReleaseChannel::global(cx).display_name()
                             ),
                         ),
@@ -1553,8 +1553,8 @@ impl gpui::Global for PendingAboutWindow {}
 fn open_about_window(cx: &mut App) {
     fn about_window_icon(release_channel: ReleaseChannel) -> Arc<Image> {
         let bytes = match release_channel {
-            // SUZURI: dev is Suzuri's shipping channel, so it gets the Suzuri icon.
-            ReleaseChannel::Dev => include_bytes!("../resources/app-icon-suzuri.png").as_slice(),
+            // Inkstone uses the dev channel for local builds.
+            ReleaseChannel::Dev => include_bytes!("../resources/app-icon-inkstone.png").as_slice(),
             ReleaseChannel::Nightly => {
                 include_bytes!("../resources/app-icon-nightly.png").as_slice()
             }
@@ -1588,10 +1588,8 @@ fn open_about_window(cx: &mut App) {
             } else {
                 ""
             };
-            // SUZURI: Suzuri ships on the dev channel, so display_name() would
-            // read "Zed Dev"; show Suzuri's own version with the Zed base.
             let message: SharedString = format!(
-                "Suzuri {} (Zed {version}) {debug}",
+                "Inkstone (Suzuri {} · Zed {version}) {debug}",
                 suzuri_update::SUZURI_VERSION
             )
             .into();

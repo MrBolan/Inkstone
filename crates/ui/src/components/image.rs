@@ -20,8 +20,8 @@ pub enum VectorName {
     ProTrialStamp,
     ProUserStamp,
     StudentStamp,
-    // SUZURI: resolves to images/suzuri_logo.svg for branded surfaces.
-    SuzuriLogo,
+    // SUZURI: resolves to images/inkstone_logo.svg for branded surfaces.
+    InkstoneLogo,
     ZedLogo,
     ZedXCopilot,
 }

@@ -1,71 +1,75 @@
-# Suzuri
+<img src="crates/zed/resources/app-icon-inkstone.png" width="112" alt="Inkstone">
 
-**Code and write in one place.**
+# Inkstone
 
-Suzuri adds a writing environment to Zed without giving up the code editor: Obsidian-style live preview for notes, Typst and LaTeX for papers, and a PDF pane for reading — all over plain markdown on your own machine. The agents you already code with draft, import, and cite; you verify and publish.
+[中文说明](README.zh-CN.md) · [Source changes](https://github.com/MrBolan/Inkstone/compare/08f48d4...main) · [Upstream Suzuri](https://github.com/harrywang/suzuri)
 
-*Suzuri* (硯) is Japanese for inkstone — the stone a scholar grinds ink on before writing begins.
+Write a paper, run a notebook and ask Codex about a selection in the same editor.
 
-> [!NOTE]
-> Suzuri is early and in active development, built in the open and dogfooded daily. Expect sharp edges.
+Inkstone is an independent fork of [Suzuri](https://github.com/harrywang/suzuri), built on [Zed](https://github.com/zed-industries/zed). This is a source release. The macOS build below produces a locally signed app. The project does not currently publish notarized installers.
 
-## Key Features
+## Three things to try
 
-- **Writing** — Markdown renders in place and reveals its source when your cursor touches it: editable tables, resizable images, citation chips, Obsidian-style embeds, and screenshots that attach themselves when you paste. Files autosave, so agents and you always see the same thing.
+1. **Ask about a selection.** Open a project, start a thread in the Agent Panel and sign in to Codex when prompted. Select one range in a file or notebook cell. Check the context preview before sending. Dismiss the preview to leave the selection out of your message.
+2. **Complete a live Python object.** Open an `.ipynb` and select a Python kernel with `ipykernel`. Run `items = {"paper": 1}` in one cell, then type `items.` in another. The editor queries the kernel for completions and function hints. The kernel determines what it can suggest. Restarting it clears variables.
+3. **Preview LaTeX.** Open a `.tex` file, even a single file opened from Finder. Run `typeset preview: open live preview` from the command palette. The PDF opens alongside the source and updates on save. The default engine is `latexmk`. You can also use the managed TeX installation offered at first preview.
 
-- **Reading** — A native PDF viewer with continuous scroll, zoom, and real text selection, built on [hayro](https://github.com/LaurenzV/hayro). PDFs reload in place when they change on disk.
+## Codex and local data
 
-- **Typesetting** — Write [Typst](https://typst.app) or LaTeX in one pane and watch the PDF update in the other, a second after you stop typing. If you have no compiler installed, the first preview offers to fetch one.
+Codex is the only chat agent. The editor uses the [Codex ACP adapter](https://github.com/agentclientprotocol/codex-acp) from the ACP registry. First use requires network access to fetch the adapter and authenticate. Access to Codex is supplied by your own account. Editing files and running a local kernel require no Zed account.
 
-- **Linking** — `[[wikilinks]]` with completion, ⌘-click follow, backlinks, and broken-link diagnostics, built in with no extension to install.
+Inkstone does not sign you into Zed, surface plan upgrades or offer Zed-hosted collaboration. Other agents' saved threads are left untouched and are never reopened with Codex. Terminal sessions, language servers and optional code-completion providers are separate from chat.
 
-- **Everything Zed does** — LSP, tree-sitter, multi-buffer editing, terminals, git, and the rest of a fast, mature editor.
+On macOS, Inkstone uses `~/.config/inkstone` for settings and `~/Library/Application Support/Inkstone` for app data. It does not import a personal keymap automatically. The Codex adapter can still use the machine's existing Codex configuration.
 
-## Install
+## Build on macOS
 
-Download the latest installer:
-
-- [macOS — Apple Silicon](../../releases/latest/download/suzuri-aarch64.dmg)
-- [macOS — Intel](../../releases/latest/download/suzuri-x86_64.dmg)
-- [Windows](../../releases/latest/download/suzuri-windows-x86_64.exe)
-- [Linux — x86_64](../../releases/latest/download/suzuri-linux-x86_64.tar.gz)
-- [Linux — ARM64](../../releases/latest/download/suzuri-linux-aarch64.tar.gz)
-
-The macOS builds are signed and notarized — open the DMG and drag Suzuri to Applications. The Windows installer is not yet signed, so SmartScreen shows a warning: choose "More info → Run anyway".
-
-That first install is the only manual one. Suzuri checks for new releases while it runs, installs them in the background, and shows a "Restart to update" button in the title bar; Suzuri → Check for Updates does the same on demand. Set `"auto_update": false` in settings to turn the background check off.
-
-The Linux build is a plain tarball. Extract it somewhere permanent, put its `bin/suzuri` on your PATH, and optionally copy its `share/` folder into `~/.local/share` for an app-menu entry and icon:
+Install Git, Xcode with its command-line tools, Python 3 and Rust via rustup. See the [upstream macOS prerequisites](docs/src/development/macos.md). Rustup reads the pinned version from [rust-toolchain.toml](rust-toolchain.toml). The build downloads dependencies and generates the third-party license inventory.
 
 ```sh
-mkdir -p ~/.local/bin
-tar -xzf suzuri-linux-x86_64.tar.gz -C ~/.local
-ln -sf ~/.local/suzuri.app/bin/suzuri ~/.local/bin/suzuri
-cp -r ~/.local/suzuri.app/share/. ~/.local/share/
+git clone https://github.com/MrBolan/Inkstone.git
+cd Inkstone
+script/build-inkstone-mac
+open target/Inkstone.app
 ```
 
-Or build from source, the same way Zed builds:
+The script leaves existing apps untouched. For a rebuild, pass a new output path such as `script/build-inkstone-mac "$HOME/Applications/Inkstone-test.app"`. Set `INKSTONE_PROFILE=dev` for a debug build. Inkstone does not install upstream updates. Rebuild from a newer commit to update it.
 
-- [Building for macOS](./docs/src/development/macos.md)
-- [Building for Linux](./docs/src/development/linux.md)
-- [Building for Windows](./docs/src/development/windows.md)
+## Development
 
-## Testbed Data
+Run the targeted checks from the repository root on macOS.
 
-[suzuri-testbed](https://github.com/harrywang/suzuri-testbed) is a companion vault of test data for exercising Suzuri by hand. Each folder targets one rendering surface — markdown live preview (including image reloading), Python REPL and notebook execution, LaTeX and Typst preview, and the PDF viewer — and several fixtures are self-checking notes with a checklist at the top, so you can open them and verify behavior by eye. Clone it and open the folder in Suzuri to smoke-test a build or reproduce a rendering bug against known fixtures.
+```sh
+script/verify-macos-document-types
+cargo test --locked -p gpui_platform -p agent_ui -p sidebar -p title_bar \
+  -p settings_ui -p edit_prediction_ui -p repl -p typeset_preview \
+  --features gpui_platform/runtime_shaders,title_bar/test-support \
+  --lib -- inkstone_ test_codex_selection_ notebook::notebook_ui:: \
+  kernels::queries:: single_file_latex_preview_
+```
 
-## Credits
+### App icon
 
-Suzuri's own code is the work of:
+Edit the [SVG master](crates/zed/resources/app-icon-inkstone.svg) and run `node script/generate-inkstone-icons.mjs` with `rsvg-convert` from librsvg installed. The welcome screen uses a monochrome version that follows the editor theme. The macOS script builds an ICNS and adds an icon catalog when Xcode supports it.
+
+## Modification notice
+
+On 2026-12-18, [MrBolan](https://github.com/MrBolan) modified Suzuri v0.8.2 and incorporated subsequent upstream changes through [08f48d4](https://github.com/harrywang/suzuri/commit/08f48d46da48afb1d56c9707b915239c31ff9f6d). Inkstone changes the chat agent, account controls, selection handling, notebook completion, single-file PDF preview, macOS file associations and application identity. It is independent of the Suzuri, Zed and OpenAI teams.
+
+Inkstone is distributed under [GPL-3.0-or-later](LICENSE-GPL), with [Apache-2.0](LICENSE-APACHE) components where marked. The original notices and component licenses remain in effect.
+
+## Credits and upstream history
+
+Suzuri credits the following contributors for its additions to Zed.
 
 - [Harry Wang](https://github.com/harrywang)
 - [Silouan Wright](https://github.com/silouanwright) — live-preview concealment fixes
 - [David Turnbull](https://github.com/dsturnbull) — the PDF viewer ([zed#51040](https://github.com/zed-industries/zed/pull/51040)) and the hayro text-extraction work it builds on
 - [Junsen Wang](https://github.com/phyjswang) — live-preview display math fixes
 
-GitHub's contributors sidebar also lists everyone who has contributed to [Zed](https://github.com/zed-industries/zed) since this fork began, because Suzuri merges upstream weekly.
+The repository retains the Git history of Suzuri and [Zed](https://github.com/zed-industries/zed), including contributions made before this fork.
 
-And it stands on generous shoulders:
+Projects used by Suzuri and Inkstone include
 
 - [Zed](https://zed.dev) — the editor underneath everything
 - [hayro](https://github.com/LaurenzV/hayro) by Laurenz Stampfl — pure-Rust PDF rendering
@@ -73,20 +77,8 @@ And it stands on generous shoulders:
 - [Typst](https://github.com/typst/typst) — the compiler behind Typst live preview
 - [TinyTeX](https://github.com/rstudio/tinytex) by Yihui Xie — the relocatable TeX Live behind LaTeX live preview
 
-## Relationship to Zed
+## Upstream notices
 
-**Suzuri is a modified version of [Zed](https://github.com/zed-industries/zed), the editor by Zed Industries, Inc.** It tracks Zed's `main` branch and merges upstream changes; the modifications are additive and live mostly in fork-owned crates (`markdown_live_preview`, `pdf_viewer`, `typeset_preview`), with small changes to `crates/editor`, `crates/project_panel`, and `crates/languages`.
+Suzuri is a modified version of [Zed](https://github.com/zed-industries/zed), the editor by Zed Industries, Inc. Neither Inkstone nor Suzuri is affiliated with, endorsed by or sponsored by Zed Industries, Inc. “Zed” is a trademark of Zed Industries, Inc. The name identifies the upstream editor.
 
-Suzuri is not affiliated with, endorsed by, or sponsored by Zed Industries, Inc. "Zed" is a trademark of Zed Industries, Inc.; it is used here only to identify the upstream project from which Suzuri is derived.
-
-## Licensing
-
-Suzuri, like Zed, is licensed primarily under GPL-3.0-or-later, with Apache-2.0 components where marked. See [LICENSE-GPL](./LICENSE-GPL) and [LICENSE-APACHE](./LICENSE-APACHE).
-
-Copyright for the upstream code remains with Zed Industries, Inc. and Zed's contributors; per-file copyright notices are preserved.
-
-License information for third party dependencies must be correctly provided for CI to pass. Suzuri uses [`cargo-about`](https://github.com/EmbarkStudios/cargo-about) to automatically comply with open source licenses, as Zed does. If CI is failing, check the following:
-
-- Is it showing a `no license specified` error for a crate you've created? If so, add `publish = false` under `[package]` in your crate's Cargo.toml.
-- Is the error `failed to satisfy license requirements` for a dependency? If so, first determine what license the project has and whether this system is sufficient to comply with this license's requirements. If you're unsure, ask a lawyer. Once you've verified that this system is acceptable add the license's SPDX identifier to the `accepted` array in `script/licenses/zed-licenses.toml`.
-- Is `cargo-about` unable to find the license for a dependency? If so, add a clarification field at the end of `script/licenses/zed-licenses.toml`, as specified in the [cargo-about book](https://embarkstudios.github.io/cargo-about/cli/generate/config.html#crate-configuration).
+Upstream copyright remains with Zed Industries, Inc. and the respective contributors. Per-file notices are preserved. The build generates the third-party license inventory with [cargo-about](https://github.com/EmbarkStudios/cargo-about) using the [project configuration](script/licenses/zed-licenses.toml).
