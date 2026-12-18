@@ -297,6 +297,8 @@ impl NotebookEditor {
         );
         match &cell {
             Cell::Code(code_cell) => {
+                let editor = code_cell.read(cx).editor().clone();
+                Self::attach_runtime_completion(&editor, cx);
                 let id = id.clone();
                 cx.subscribe_in(
                     code_cell,

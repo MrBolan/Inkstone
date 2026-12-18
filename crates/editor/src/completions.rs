@@ -9,6 +9,19 @@ impl Editor {
         self.show_completions_on_input_override = show_completions_on_input;
     }
 
+    pub fn disable_word_completions(&mut self) {
+        self.word_completions_enabled = false;
+    }
+
+    /// A runtime provider's environment can change without a buffer edit.
+    pub fn invalidate_completion_context(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.completion_tasks.clear();
+        if self.has_visible_completions_menu() {
+            self.hide_context_menu(window, cx);
+        }
+        self.hide_signature_help(cx, SignatureHelpHiddenBy::AutoClose);
+    }
+
     pub fn text_layout_details(&self, window: &mut Window, cx: &mut App) -> TextLayoutDetails {
         TextLayoutDetails {
             text_system: window.text_system().clone(),
@@ -1062,9 +1075,8 @@ impl Editor {
         }
     }
 
-    #[cfg(test)]
-    pub(super) fn disable_word_completions(&mut self) {
-        self.word_completions_enabled = false;
+    pub fn has_visible_signature_help(&self) -> bool {
+        self.signature_help_state.is_shown()
     }
 }
 
@@ -1108,6 +1120,29 @@ pub trait CompletionProvider {
         trigger_in_words: bool,
         cx: &mut Context<Editor>,
     ) -> bool;
+
+    fn is_signature_help_trigger(&self, _text: &str) -> bool {
+        false
+    }
+
+    /// A stable anchor for the current call, even when the editor has no language grammar.
+    fn signature_help_anchor(
+        &self,
+        _buffer: &Entity<Buffer>,
+        _position: language::Anchor,
+        _cx: &App,
+    ) -> Option<language::Anchor> {
+        None
+    }
+
+    fn signature_help(
+        &self,
+        _buffer: &Entity<Buffer>,
+        _position: language::Anchor,
+        _cx: &mut Context<Editor>,
+    ) -> Option<Task<Option<Vec<project::lsp_command::SignatureHelp>>>> {
+        None
+    }
 
     fn selection_changed(&self, _mat: Option<&StringMatch>, _window: &mut Window, _cx: &mut App) {}
 

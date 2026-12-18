@@ -786,6 +786,19 @@ impl MessageEditor {
             .all(char::is_whitespace)
     }
 
+    pub(crate) fn allows_auto_selection(&self, cx: &App) -> bool {
+        let editor = self.editor.read(cx);
+        !editor.read_only(cx)
+            && !self.mention_set.read(cx).has_selection()
+            && editor
+                .buffer()
+                .read(cx)
+                .read(cx)
+                .chars_at(MultiBufferOffset(0))
+                .find(|ch| !ch.is_whitespace())
+                != Some('/')
+    }
+
     #[cfg(test)]
     pub fn mention_set(&self) -> &Entity<MentionSet> {
         &self.mention_set

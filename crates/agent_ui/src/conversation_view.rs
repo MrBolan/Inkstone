@@ -5978,6 +5978,73 @@ pub(crate) mod tests {
     }
 
     #[gpui::test]
+    async fn test_codex_selection_is_sent_only_after_preview(cx: &mut TestAppContext) {
+        init_test(cx);
+        let connection = StubAgentConnection::new()
+            .with_agent_id(AgentId::new(agent_servers::CODEX_ID))
+            .with_receipt_submissions(true);
+        let server = crate::test_support::StubAgentServer::new(connection.clone())
+            .with_connection_agent_id();
+        let (conversation, cx) = setup_conversation_view(server, cx).await;
+        let thread = active_thread(&conversation, cx);
+        let composer = message_editor(&conversation, cx);
+        let workspace =
+            thread.read_with(cx, |view, _| view.workspace.upgrade().expect("workspace"));
+        let fs = workspace.read_with(cx, |workspace, cx| {
+            workspace.project().read(cx).fs().clone()
+        });
+        fs.as_fake()
+            .insert_tree(
+                util::path!("/project"),
+                json!({
+                    "paper.tex": "outside\n前言: 一行\n下一行\noutside"
+                }),
+            )
+            .await;
+        let editor = workspace
+            .update_in(cx, |workspace, window, cx| {
+                workspace.open_abs_path(
+                    util::path!("/project/paper.tex").into(),
+                    Default::default(),
+                    window,
+                    cx,
+                )
+            })
+            .await
+            .expect("open single file")
+            .downcast::<Editor>()
+            .expect("source editor");
+        editor.update_in(cx, |editor, window, cx| {
+            editor.change_selections(Default::default(), window, cx, |selections| {
+                selections.select_ranges([Point::new(1, 8)..Point::new(3, 0)]);
+            });
+        });
+        composer.update_in(cx, |editor, window, cx| {
+            editor.set_text("Explain this", window, cx);
+            window.focus(&editor.focus_handle(cx), cx);
+            assert_eq!(
+                editor.draft_content_blocks_snapshot(cx),
+                vec!["Explain this".into()]
+            );
+        });
+        thread.update_in(cx, |view, window, cx| {
+            drop(view.render_message_editor(window, cx));
+            view.send(window, cx);
+        });
+        cx.run_until_parked();
+        let prompt = connection.take_receipt_prompt().expect("submitted prompt");
+        assert_eq!(
+            prompt,
+            vec![
+                acp_v2::ContentBlock::from("Explain this"),
+                acp_v2::ContentBlock::from(
+                    "\n\nEditor selection in \"paper.tex\" · L2–3:\n一行\n下一行\n"
+                ),
+            ]
+        );
+    }
+
+    #[gpui::test]
     async fn test_receipt_submission_waits_for_echo_and_reported_idle(cx: &mut TestAppContext) {
         init_test(cx);
 

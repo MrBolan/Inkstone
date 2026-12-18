@@ -5176,6 +5176,21 @@ impl EditorElement {
             return;
         };
 
+        // A notebook cell can be only one line tall. Its runtime signature
+        // needs the same space outside the cell as the completions menu.
+        let viewport = Bounds::new(Default::default(), window.viewport_size());
+        let hitbox = if self
+            .editor
+            .read(cx)
+            .signature_help_state
+            .provider_anchor
+            .is_some()
+        {
+            &viewport
+        } else {
+            &hitbox.bounds
+        };
+
         let max_size = size(
             (120. * em_width) // Default size
                 .min(hitbox.size.width / 2.) // Shrink to half of the editor width

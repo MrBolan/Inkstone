@@ -277,6 +277,7 @@ fn begin_preview(
         None => show_toast(workspace, compiling_message(&path), cx),
     }
     let http = Downloader::new(cx);
+    let source = path.clone();
     let task = cx.background_spawn(async move { compile_document(&path, http, engine).await });
     cx.spawn_in(window, async move |workspace, cx| {
         let result = task.await;
@@ -285,7 +286,7 @@ fn begin_preview(
                 workspace
                     .update_in(cx, |workspace, window, cx| {
                         dismiss_toast(workspace, cx);
-                        open_pdf_in_split(workspace, &output, window, cx);
+                        open_pdf_in_split(workspace, &source, &output, window, cx);
                     })
                     .ok();
             }
@@ -301,11 +302,16 @@ fn begin_preview(
     .detach();
 }
 
+fn is_latex_output(source: &Path, output: &Path) -> bool {
+    typesetter_for(source) == Some(Typesetter::Latex) && source.with_extension("pdf") == output
+}
+
 /// Opens (or reveals) the output PDF. If it is already open anywhere in the
 /// workspace the existing tab is left alone — the PDF item reloads itself.
 /// Otherwise the active pane is split right and the PDF opens there.
 fn open_pdf_in_split(
     workspace: &mut Workspace,
+    source: &Path,
     output: &Path,
     window: &mut Window,
     cx: &mut Context<Workspace>,
@@ -326,6 +332,22 @@ fn open_pdf_in_split(
     }
 
     let Some(project_path) = workspace.project().read(cx).find_project_path(output, cx) else {
+        // A file opened from Finder may be its own worktree. Keep the PDF's
+        // file worktree alive for reloads without adding the parent directory.
+        if is_latex_output(source, output) {
+            let open = workspace.split_abs_path(output.to_path_buf(), true, window, cx);
+            cx.spawn(async move |workspace, cx| {
+                if let Err(error) = open.await {
+                    workspace
+                        .update(cx, |workspace, cx| {
+                            show_toast(workspace, &format!("Could not open PDF: {error:#}"), cx);
+                        })
+                        .log_err();
+                }
+            })
+            .detach();
+            return;
+        }
         show_toast(
             workspace,
             "Compiled PDF is outside the project, open it manually.",
@@ -1448,6 +1470,15 @@ fn dismiss_toast(workspace: &mut Workspace, cx: &mut Context<Workspace>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn single_file_latex_preview_accepts_only_its_sibling_pdf() {
+        let source = Path::new("文章/draft.v2.tex");
+        assert!(is_latex_output(source, Path::new("文章/draft.v2.pdf")));
+        assert!(!is_latex_output(source, Path::new("other/draft.v2.pdf")));
+        assert!(!is_latex_output(source, Path::new("文章/unrelated.pdf")));
+        assert!(!is_latex_output(Path::new("x.qmd"), Path::new("x.pdf")));
+    }
 
     /// Real pdflatex output: the error lands on stdout, and names the file
     /// between a backtick and an apostrophe.

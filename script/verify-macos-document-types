@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""Check Finder associations in the source fragments or a macOS app bundle."""
+
+import argparse
+import plistlib
+from pathlib import Path
+
+
+def read_info(app):
+    if app:
+        return plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    directory = Path(__file__).resolve().parents[1] / "crates/zed/resources/info"
+    fragments = b"".join(path.read_bytes() for path in sorted(directory.glob("*.plist")))
+    return plistlib.loads(b'<plist version="1.0"><dict>' + fragments + b"</dict></plist>")
+
+
+def verify(info):
+    extensions = {
+        "com.adobe.pdf": ["pdf"],
+        "public.python-script": ["py"],
+        "net.daringfireball.markdown": ["md"],
+    }
+    for imported in info.get("UTImportedTypeDeclarations", []):
+        tags = imported.get("UTTypeTagSpecification", {}).get("public.filename-extension", [])
+        extensions[imported["UTTypeIdentifier"]] = [tags] if isinstance(tags, str) else tags
+
+    handlers = {}
+    for document in info.get("CFBundleDocumentTypes", []):
+        # Launch Services ignores legacy extension lists when a UTI list is present.
+        if "LSItemContentTypes" in document:
+            tags = [
+                ext
+                for uti in document["LSItemContentTypes"]
+                for ext in extensions.get(uti, [])
+            ]
+        else:
+            tags = document.get("CFBundleTypeExtensions", [])
+        for ext in tags:
+            handlers.setdefault(ext, set()).add(
+                (document["CFBundleTypeRole"], document.get("LSHandlerRank", "Default"))
+            )
+
+    errors = []
+    for ext in ("ipynb", "tex", "bib", "pdf", "py", "md"):
+        role = "Viewer" if ext == "pdf" else "Editor"
+        ranks = ("Alternate", "Default") if ext in ("py", "md") else ("Alternate",)
+        actual = handlers.get(ext, set())
+        if not actual or not actual.issubset({(role, rank) for rank in ranks}):
+            errors.append(
+                f".{ext} expected {role} ({', '.join(ranks)}), found {sorted(actual)}"
+            )
+    if errors:
+        raise SystemExit("\n".join(errors))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("app", nargs="?", type=Path, help="path to Suzuri.app")
+    verify(read_info(parser.parse_args().app))
+    print("OK: Finder associations for ipynb, tex, bib, pdf, py and md")

@@ -194,6 +194,12 @@ impl MentionSet {
         self.mentions.values().map(|(uri, _)| uri.clone()).collect()
     }
 
+    pub(crate) fn has_selection(&self) -> bool {
+        self.mentions
+            .values()
+            .any(|(uri, _)| matches!(uri, MentionUri::Selection { .. }))
+    }
+
     pub fn mention_uri_for_crease(&self, crease_id: &CreaseId) -> Option<MentionUri> {
         self.mentions.get(crease_id).map(|(uri, _)| uri.clone())
     }

@@ -31,6 +31,7 @@ use super::{Cell, CellEvent, CellPosition, MarkdownCellEvent, RenderableCell};
 
 // SUZURI: an open notebook follows its file on disk and reports conflicts with it.
 mod disk_sync;
+mod runtime_completion;
 
 use nbformat::v4::CellId;
 use nbformat::v4::Metadata as NotebookMetadata;
@@ -40,8 +41,9 @@ use uuid::Uuid;
 
 use crate::components::{KernelPickerDelegate, KernelSelector};
 use crate::kernels::{
-    Kernel, KernelSession, KernelSpecification, KernelStatus, LocalKernelSpecification,
-    NativeRunningKernel, RemoteRunningKernel, SshRunningKernel, WslRunningKernel,
+    Kernel, KernelQueries, KernelSession, KernelSpecification, KernelStatus,
+    LocalKernelSpecification, NativeRunningKernel, RemoteRunningKernel, SshRunningKernel,
+    WslRunningKernel,
 };
 use crate::notebook::MovementDirection;
 use crate::repl_store::ReplStore;
@@ -94,6 +96,12 @@ pub fn init(cx: &mut App) {
     .detach();
 }
 
+pub struct ActiveCellEditor {
+    pub editor: Entity<editor::Editor>,
+    pub number: usize,
+    pub id: String,
+}
+
 pub struct NotebookEditor {
     languages: Arc<LanguageRegistry>,
     project: Entity<Project>,
@@ -109,6 +117,7 @@ pub struct NotebookEditor {
     original_cell_order: Vec<CellId>,
     cell_map: HashMap<CellId, Cell>,
     kernel: Kernel,
+    kernel_queries: KernelQueries,
     kernel_specification: Option<KernelSpecification>,
     execution_requests: HashMap<String, CellId>,
     kernel_picker_handle: PopoverMenuHandle<Picker<KernelPickerDelegate>>,
@@ -167,6 +176,7 @@ impl NotebookEditor {
 
                     let cell_id_for_editor = cell_id.clone();
                     let editor = code_cell.read(cx).editor().clone();
+                    Self::attach_runtime_completion(&editor, cx);
                     cx.subscribe(&editor, move |this, _editor, event, cx| {
                         if let editor::EditorEvent::Focused = event {
                             this.select_cell_by_id(&cell_id_for_editor, cx);
@@ -232,6 +242,7 @@ impl NotebookEditor {
             original_cell_order: cell_order.clone(),
             cell_map: cell_map.clone(),
             kernel: Kernel::Shutdown,
+            kernel_queries: KernelQueries::default(),
             kernel_specification: None,
             execution_requests: HashMap::default(),
             kernel_picker_handle: PopoverMenuHandle::default(),
@@ -262,6 +273,7 @@ impl NotebookEditor {
     }
 
     fn shutdown_kernel(&mut self) {
+        self.kernel_queries.clear();
         if let Kernel::RunningKernel(mut kernel) =
             std::mem::replace(&mut self.kernel, Kernel::Shutdown)
         {
@@ -528,6 +540,8 @@ impl NotebookEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.invalidate_runtime_completion(window, cx);
+        self.execution_requests.clear();
         let entity_id = cx.entity_id();
         // SUZURI: start the kernel in the notebook's own directory, as Jupyter and VS Code
         // do, so relative paths like `pd.read_csv("train.csv")` resolve next to the notebook
@@ -637,8 +651,6 @@ impl NotebookEditor {
             kernel.force_shutdown(window, cx).detach();
         }
 
-        self.execution_requests.clear();
-
         self.launch_kernel_with_spec(spec, window, cx);
     }
 
@@ -736,6 +748,7 @@ impl NotebookEditor {
         }
 
         let msg_id = message.header.msg_id.clone();
+        self.invalidate_runtime_completion(window, cx);
         let error = match &mut self.kernel {
             Kernel::RunningKernel(kernel) => match kernel.request_tx().try_send(message) {
                 Ok(()) => {
@@ -777,6 +790,18 @@ impl NotebookEditor {
                 cx.notify();
             });
         }
+    }
+
+    /// Use the notebook selection because the editor loses focus when the user
+    /// switches to another panel. Cell numbers follow the current display order.
+    pub fn active_cell_editor(&self, cx: &App) -> Option<ActiveCellEditor> {
+        let id = self.cell_order.get(self.selected_cell_index)?;
+        let editor = self.cell_map.get(id)?.editor(cx)?.clone();
+        Some(ActiveCellEditor {
+            editor,
+            number: self.selected_cell_index + 1,
+            id: id.to_string(),
+        })
     }
 
     fn get_selected_cell(&self) -> Option<&Cell> {
@@ -904,6 +929,14 @@ impl NotebookEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(Cell::Code(cell)) = self.get_selected_cell() {
+            let editor = cell.read(cx).editor().clone();
+            if editor.update(cx, |editor, cx| {
+                editor.dismiss_menus_and_popups(true, window, cx)
+            }) {
+                return;
+            }
+        }
         self.enter_command_mode(window, cx);
     }
 
@@ -1091,6 +1124,7 @@ impl NotebookEditor {
 
         let cell_id_for_editor = new_cell_id.clone();
         let editor = code_cell.read(cx).editor().clone();
+        Self::attach_runtime_completion(&editor, cx);
         cx.subscribe(&editor, move |this, _editor, event, cx| {
             if let editor::EditorEvent::Focused = event {
                 this.select_cell_by_id(&cell_id_for_editor, cx);
@@ -2189,6 +2223,9 @@ fn default_kernel_specification(
 
 impl KernelSession for NotebookEditor {
     fn route(&mut self, message: &JupyterMessage, window: &mut Window, cx: &mut Context<Self>) {
+        if self.kernel_queries.route(message) {
+            return;
+        }
         // Handle kernel status updates (these are broadcast to all)
         if let JupyterMessageContent::Status(status) = &message.content {
             self.kernel.set_execution_state(&status.execution_state);
@@ -2224,6 +2261,7 @@ impl KernelSession for NotebookEditor {
     }
 
     fn kernel_errored(&mut self, error_message: String, cx: &mut Context<Self>) {
+        self.kernel_queries.clear();
         self.kernel = Kernel::ErroredLaunch(error_message);
         cx.notify();
     }
@@ -2457,6 +2495,49 @@ mod tests {
         }
 
         (editor, cx)
+    }
+
+    #[gpui::test]
+    async fn test_active_cell_editor_tracks_selection_after_blur_and_reorder(
+        cx: &mut TestAppContext,
+    ) {
+        let contents = json!({
+            "metadata": {}, "nbformat": 4, "nbformat_minor": 5,
+            "cells": [
+                {"cell_type": "code", "id": "input", "metadata": {}, "source": ["x = 1"],
+                 "outputs": [], "execution_count": null},
+                {"cell_type": "markdown", "id": "notes", "metadata": {}, "source": ["# Notes"]},
+                {"cell_type": "raw", "id": "raw", "metadata": {}, "source": ["ignored"]}
+            ]
+        });
+        let (notebook, cx) = open_test_notebook(&contents.to_string(), None, cx).await;
+        notebook.update_in(cx, |notebook, window, cx| {
+            let code = notebook.active_cell_editor(cx).expect("code editor");
+            assert_eq!((code.number, code.id.as_str()), (1, "input"));
+            assert_eq!(code.editor.read(cx).text(cx), "x = 1");
+            notebook.set_selected_index(1, false, window, cx);
+            notebook.enter_edit_mode(&EnterEditMode, window, cx);
+            let notes = notebook.active_cell_editor(cx).expect("markdown editor");
+            notes.editor.update(cx, |editor, cx| {
+                editor.select_all(&Default::default(), window, cx);
+            });
+        });
+        cx.update(|window, cx| window.blur(cx));
+        notebook.update_in(cx, |notebook, window, cx| {
+            let notes = notebook.active_cell_editor(cx).expect("markdown editor");
+            assert_eq!((notes.number, notes.id.as_str()), (2, "notes"));
+            assert_eq!(notes.editor.read(cx).text(cx), "# Notes");
+            let selection = notes.editor.read(cx).selections.newest_anchor();
+            assert_ne!(selection.start, selection.end);
+
+            notebook.move_cell_up(window, cx);
+            let moved = notebook.active_cell_editor(cx).expect("moved editor");
+            assert_eq!((moved.number, moved.id.as_str()), (1, "notes"));
+            assert_eq!(moved.editor.entity_id(), notes.editor.entity_id());
+
+            notebook.set_selected_index(2, false, window, cx);
+            assert!(notebook.active_cell_editor(cx).is_none());
+        });
     }
 
     /// Stands in for a launched kernel so a test can observe it being killed
@@ -2837,6 +2918,215 @@ mod tests {
                 other => panic!("expected a single error output, got: {other:?}"),
             }
         });
+    }
+
+    #[gpui::test]
+    async fn runtime_completion_in_code_cell(cx: &mut TestAppContext) {
+        use jupyter_protocol::{CompleteReply, InspectReply, Media, MediaType};
+        use std::time::Duration;
+
+        let (notebook, cx) = open_test_notebook(NOTEBOOK_WITHOUT_A_KERNEL, None, cx).await;
+        let (sender, mut messages) = futures::channel::mpsc::channel(16);
+        let cell = notebook.update_in(cx, |notebook, window, cx| {
+            let mut kernel = FakeRunningKernel::new(Arc::new(AtomicBool::new(false)));
+            kernel.request_tx = sender;
+            notebook.kernel = Kernel::RunningKernel(Box::new(kernel));
+            notebook.enter_edit_mode(&EnterEditMode, window, cx);
+            notebook.active_cell_editor(cx).expect("first cell").editor
+        });
+        cell.update_in(cx, |editor, window, cx| {
+            window.focus(&editor.focus_handle(cx), cx);
+            editor.select_all(&Default::default(), window, cx);
+            editor.handle_input("未运行 = 5\n运行数据", window, cx);
+            editor.handle_input(".", window, cx);
+            editor.handle_input("m", window, cx);
+            editor.handle_input("o", window, cx);
+        });
+        cx.run_until_parked();
+        assert!(messages.try_recv().is_err(), "debounce typing");
+        cx.executor().advance_clock(Duration::from_millis(90));
+        cx.run_until_parked();
+        let request = messages.try_recv().expect("automatic kernel completion");
+        assert!(
+            matches!(&request.content, JupyterMessageContent::CompleteRequest(query)
+            if query.code == "运行数据.mo" && query.cursor_pos == 7)
+        );
+        let reply = CompleteReply {
+            matches: vec!["moving_average".into()],
+            cursor_start: 5,
+            cursor_end: 7,
+            ..Default::default()
+        };
+        notebook.update_in(cx, |notebook, window, cx| {
+            notebook.route(&reply.as_child_of(&request), window, cx);
+        });
+        cx.run_until_parked();
+        cell.update_in(cx, |editor, window, cx| {
+            assert!(editor.has_visible_completions_menu());
+            if let Some(task) = editor.confirm_completion(&Default::default(), window, cx) {
+                task.detach_and_log_err(cx);
+            }
+            assert_eq!(editor.text(cx), "未运行 = 5\n运行数据.moving_average");
+            editor.handle_input("(", window, cx);
+        });
+        for argument in 0..2 {
+            cx.run_until_parked();
+            let request = messages.try_recv().expect("automatic inspect");
+            assert!(
+                matches!(&request.content, JupyterMessageContent::InspectRequest(query)
+                if query.code == "运行数据.moving_average" && query.cursor_pos == query.code.chars().count())
+            );
+            let reply = InspectReply {
+                found: true,
+                data: Media { content: vec![MediaType::Plain(
+                    "Signature: 运行数据.moving_average(samples, window=2)\nDocstring: Average.".into()
+                )] },
+                ..Default::default()
+            };
+            notebook.update_in(cx, |notebook, window, cx| {
+                notebook.route(&reply.as_child_of(&request), window, cx);
+            });
+            cx.run_until_parked();
+            cell.update_in(cx, |editor, window, cx| {
+                assert!(editor.has_visible_signature_help(), "argument {argument}");
+                if argument == 0 {
+                    editor.handle_input("1", window, cx);
+                    editor.handle_input(",", window, cx);
+                } else {
+                    editor.handle_input(")", window, cx);
+                }
+            });
+        }
+        cx.run_until_parked();
+        assert!(!cell.read_with(cx, |editor, _| editor.has_visible_signature_help()));
+    }
+
+    #[gpui::test]
+    async fn runtime_completion_resets_with_execution_and_escape(cx: &mut TestAppContext) {
+        use std::time::Duration;
+        let (notebook, cx) = open_test_notebook(NOTEBOOK_WITHOUT_A_KERNEL, None, cx).await;
+        let cell = notebook.update_in(cx, |notebook, window, cx| {
+            notebook.enter_edit_mode(&EnterEditMode, window, cx);
+            notebook.active_cell_editor(cx).expect("first cell").editor
+        });
+        cell.update_in(cx, |editor, window, cx| {
+            window.focus(&editor.focus_handle(cx), cx);
+            editor.select_all(&Default::default(), window, cx);
+            editor.handle_input("unexecuted_value = 42\n", window, cx);
+            editor.handle_input("unexec", window, cx);
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(90));
+        cx.run_until_parked();
+        assert!(!cell.read_with(cx, |editor, _| editor.has_visible_completions_menu()));
+        let (sender, mut messages) = futures::channel::mpsc::channel(4);
+        notebook.update(cx, |notebook, _| {
+            let mut kernel = FakeRunningKernel::new(Arc::new(AtomicBool::new(false)));
+            kernel.request_tx = sender;
+            notebook.kernel = Kernel::RunningKernel(Box::new(kernel));
+        });
+        for (index, code) in ["measure", "measurements."].into_iter().enumerate() {
+            cell.update_in(cx, |editor, window, cx| {
+                editor.select_all(&Default::default(), window, cx);
+                if index == 0 {
+                    editor.handle_input(code, window, cx);
+                } else {
+                    editor.handle_input("measurements", window, cx);
+                    editor.handle_input(".", window, cx);
+                }
+            });
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_millis(90));
+            cx.run_until_parked();
+            let request = messages.try_recv().expect("completion");
+            assert!(
+                matches!(&request.content, JupyterMessageContent::CompleteRequest(query) if query.code == code)
+            );
+            let mut reply = jupyter_protocol::CompleteReply {
+                matches: vec!["measurements".into()],
+                cursor_start: 0,
+                cursor_end: code.len(),
+                ..Default::default()
+            };
+            if index == 1 {
+                reply.matches = vec!["mean".into()];
+                reply.cursor_start = code.len();
+                reply.metadata.insert(
+                    "_jupyter_types_experimental".into(),
+                    json!([
+                        {"text":"mean","type":"function","signature":"(axis=None)"}
+                    ]),
+                );
+            }
+            notebook.update_in(cx, |notebook, window, cx| {
+                notebook.route(&reply.as_child_of(&request), window, cx);
+            });
+            cx.run_until_parked();
+            cell.read_with(cx, |editor, _| {
+                assert!(editor.has_visible_completions_menu());
+                if index == 1 {
+                    let items = editor.current_completions().expect("member list");
+                    assert_eq!(items[0].new_text, "mean");
+                    assert_eq!(items[0].label.text.as_str(), "mean(axis=None)");
+                }
+            });
+            notebook.update_in(cx, |notebook, window, cx| {
+                if index == 0 {
+                    notebook.handle_enter_command_mode(&EnterCommandMode, window, cx);
+                    assert!(matches!(notebook.notebook_mode, NotebookMode::Edit));
+                } else {
+                    notebook.run_current_cell(&Run, window, cx);
+                }
+            });
+            cx.run_until_parked();
+            assert!(!cell.read_with(cx, |editor, _| editor.has_visible_completions_menu()));
+        }
+        let request = messages.try_recv().expect("execution");
+        assert!(matches!(
+            request.content,
+            JupyterMessageContent::ExecuteRequest(_)
+        ));
+    }
+
+    #[gpui::test]
+    async fn runtime_completion_ignores_late_reply_after_focus_change(cx: &mut TestAppContext) {
+        use std::time::Duration;
+        let (notebook, cx) = open_test_notebook(NOTEBOOK_WITHOUT_A_KERNEL, None, cx).await;
+        let (sender, mut messages) = futures::channel::mpsc::channel(4);
+        let cell = notebook.update_in(cx, |notebook, window, cx| {
+            let mut kernel = FakeRunningKernel::new(Arc::new(AtomicBool::new(false)));
+            kernel.request_tx = sender;
+            notebook.kernel = Kernel::RunningKernel(Box::new(kernel));
+            notebook.add_code_block(window, cx);
+            notebook
+                .active_cell_editor(cx)
+                .expect("inserted cell")
+                .editor
+        });
+        cell.update_in(cx, |editor, window, cx| {
+            editor.handle_input("obj", window, cx);
+            editor.handle_input(".", window, cx);
+        });
+        cx.run_until_parked();
+        cx.executor().advance_clock(Duration::from_millis(90));
+        cx.run_until_parked();
+        let request = messages.try_recv().expect("dot trigger in new cell");
+        assert!(
+            matches!(&request.content, JupyterMessageContent::CompleteRequest(query)
+            if query.code == "obj." && query.cursor_pos == 4)
+        );
+        notebook.update_in(cx, |notebook, window, cx| {
+            notebook.add_markdown_block(window, cx);
+            let reply = jupyter_protocol::CompleteReply {
+                matches: vec!["attribute".into()],
+                cursor_start: 4,
+                cursor_end: 4,
+                ..Default::default()
+            };
+            notebook.route(&reply.as_child_of(&request), window, cx);
+        });
+        cx.run_until_parked();
+        assert!(!cell.read_with(cx, |editor, _| editor.has_visible_completions_menu()));
     }
 
     /// A kernel runs in its own process session, so nothing reaps it when the app

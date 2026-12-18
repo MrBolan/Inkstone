@@ -1,3 +1,5 @@
+mod selection_context;
+
 use crate::{
     CycleResponseSpeed, DEFAULT_THREAD_TITLE, SelectPermissionGranularity,
     conversation_view::thread_search_bar::{ThreadSearchBar, ThreadSearchBarEvent},
@@ -731,6 +733,7 @@ impl PermissionSelection {
 }
 
 pub struct ThreadView {
+    selection_context: selection_context::SelectionContext,
     pub(crate) root_thread_id: ThreadId,
     pub session_id: acp_v2::SessionId,
     pub parent_session_id: Option<acp_v2::SessionId>,
@@ -1317,6 +1320,7 @@ impl ThreadView {
             .map(|(submission_id, _)| submission_id)
             .collect();
         let mut this = Self {
+            selection_context: Default::default(),
             root_thread_id,
             session_id,
             parent_session_id,
@@ -1558,7 +1562,24 @@ impl ThreadView {
                 .get(thread.profile())
                 .is_some_and(|profile| profile.tools.is_empty())
         });
-        message_editor.update(cx, |message_editor, cx| message_editor.contents(expand, cx))
+        // Snapshot at submission, before mention resolution or queueing can change the active item.
+        let selection = self.selection_for_send(message_editor, cx);
+        let contents = message_editor.update(cx, |editor, cx| editor.contents(expand, cx));
+        let Some(selection) = selection else {
+            return contents;
+        };
+        cx.spawn(async move |_| {
+            let (mut blocks, buffers) = contents.await?;
+            // A queued message moved back into the composer has its text
+            // blocks joined, including any previously attached selection.
+            let restored = matches!(&selection, acp_v2::ContentBlock::Text(selected)
+                if blocks.iter().any(|block| matches!(block, acp_v2::ContentBlock::Text(text)
+                    if text.text.contains(selected.text.as_str()))));
+            if !blocks.is_empty() && !restored {
+                blocks.push(selection);
+            }
+            Ok((blocks, buffers))
+        })
     }
 
     pub fn current_model_id(&self, cx: &App) -> Option<String> {
@@ -2418,7 +2439,16 @@ impl ThreadView {
         cx: &mut Context<Self>,
     ) {
         let contents = self.resolve_message_contents(&message_editor, cx);
+        self.send_resolved_message(message_editor, contents, window, cx);
+    }
 
+    fn send_resolved_message(
+        &mut self,
+        message_editor: Entity<MessageEditor>,
+        contents: Task<Result<(Vec<acp_v2::ContentBlock>, Vec<Entity<Buffer>>)>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.thread_error.take();
         self.thread_feedback.clear();
         self.editing_message.take();
@@ -2669,6 +2699,7 @@ impl ThreadView {
         let thread = self.thread.clone();
         self.message_queue.pause();
 
+        let contents = self.resolve_message_contents(&message_editor, cx);
         let cancelled = thread.update(cx, |thread, cx| thread.cancel(cx));
 
         cx.spawn_in(window, async move |this, cx| {
@@ -2679,7 +2710,7 @@ impl ThreadView {
             }
 
             this.update_in(cx, |this, window, cx| {
-                this.send_impl(message_editor, window, cx);
+                this.send_resolved_message(message_editor, contents, window, cx);
             })
             .log_err();
         })
@@ -5702,6 +5733,7 @@ impl ThreadView {
         let has_messages = self.has_visible_conversation(cx);
         let fills_container = !has_messages || editor_expanded;
         let composer_is_read_only = self.message_editor.read(cx).editor().read(cx).read_only(cx);
+        let selection_context = self.render_selection_context(cx);
         let discard_draft_button = composer_is_read_only.then(|| {
             div()
                 .debug_selector(|| "discard-protected-draft".into())
@@ -5753,6 +5785,7 @@ impl ThreadView {
                             .when(fills_container, |this| this.flex_1())
                             .pt_1()
                             .pr_2p5()
+                            .children(selection_context)
                             .child(self.message_editor.clone())
                             .when(has_messages, |this| {
                                 this.child(

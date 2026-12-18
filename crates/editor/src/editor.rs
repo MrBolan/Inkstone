@@ -11225,6 +11225,9 @@ impl Editor {
 
     pub fn handle_blur(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cursor_animations.clear();
+        if self.signature_help_state.provider_anchor.is_some() {
+            self.hide_signature_help(cx, SignatureHelpHiddenBy::AutoClose);
+        }
         self.blink_manager.update(cx, BlinkManager::disable);
         self.buffer
             .update(cx, |buffer, cx| buffer.remove_active_selections(cx));

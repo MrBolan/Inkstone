@@ -57,7 +57,9 @@ impl Editor {
         cx: &mut Context<Self>,
         signature_help_hidden_by: SignatureHelpHiddenBy,
     ) -> bool {
-        if self.signature_help_state.is_shown() {
+        if self.signature_help_state.is_shown()
+            || self.signature_help_state.provider_anchor.is_some()
+        {
             self.signature_help_state.task = None;
             self.signature_help_state.hide(signature_help_hidden_by);
             cx.notify();
@@ -75,11 +77,35 @@ impl Editor {
         }
     }
 
+    fn provider_signature_help_anchor(&self, cx: &App) -> Option<language::Anchor> {
+        let [selection] = self.selections.disjoint_anchors() else {
+            return None;
+        };
+        if self.selections.pending_anchor().is_some() || selection.start != selection.end {
+            return None;
+        }
+        let (buffer, position) = self
+            .buffer
+            .read(cx)
+            .text_anchor_for_position(selection.head(), cx)?;
+        self.completion_provider
+            .as_ref()?
+            .signature_help_anchor(&buffer, position, cx)
+    }
+
     pub(super) fn should_open_signature_help_automatically(
         &mut self,
         old_cursor_position: &Anchor,
         cx: &mut Context<Self>,
     ) -> bool {
+        // Runtime providers can identify a call even with no parser or closing bracket.
+        // Ask them for a new signature only on their trigger characters.
+        if let Some(anchor) = self.signature_help_state.provider_anchor {
+            if self.provider_signature_help_anchor(cx) != Some(anchor) {
+                self.hide_signature_help(cx, SignatureHelpHiddenBy::AutoClose);
+            }
+            return false;
+        }
         if !(self.signature_help_state.is_shown() || self.auto_signature_help_enabled(cx)) {
             return false;
         }
@@ -194,12 +220,22 @@ impl Editor {
         else {
             return;
         };
-        let Some(lsp_store) = self.project().map(|p| p.read(cx).lsp_store()) else {
-            return;
+        let request = if !use_delay
+            && self.is_focused(window)
+            && let Some(anchor) = self.provider_signature_help_anchor(cx)
+            && let Some(provider) = self.completion_provider.clone()
+            && let Some(task) = provider.signature_help(&buffer, buffer_position, cx)
+        {
+            self.signature_help_state.provider_anchor = Some(anchor);
+            task
+        } else {
+            let Some(lsp_store) = self.project().map(|p| p.read(cx).lsp_store()) else {
+                return;
+            };
+            lsp_store.update(cx, |lsp_store, cx| {
+                lsp_store.signature_help(&buffer, buffer_position, cx)
+            })
         };
-        let lsp_task = lsp_store.update(cx, |lsp_store, cx| {
-            lsp_store.signature_help(&buffer, buffer_position, cx)
-        });
         let language = self.language_at(position, cx);
 
         let signature_help_delay_ms = if use_delay {
@@ -216,16 +252,27 @@ impl Editor {
                         .await;
                 }
 
-                let signature_help = lsp_task.await;
+                let signature_help = request.await;
 
                 editor
-                    .update(cx, |editor, cx| {
+                    .update_in(cx, |editor, window, cx| {
+                        if let Some(anchor) = editor.signature_help_state.provider_anchor
+                            && (!editor.is_focused(window)
+                                || editor.provider_signature_help_anchor(cx) != Some(anchor))
+                        {
+                            editor
+                                .signature_help_state
+                                .hide(SignatureHelpHiddenBy::AutoClose);
+                            cx.notify();
+                            return;
+                        }
                         let Some(mut signature_help) =
                             signature_help.unwrap_or_default().into_iter().next()
                         else {
                             editor
                                 .signature_help_state
                                 .hide(SignatureHelpHiddenBy::AutoClose);
+                            cx.notify();
                             return;
                         };
 
@@ -301,6 +348,7 @@ impl Editor {
 #[derive(Default, Debug)]
 pub struct SignatureHelpState {
     task: Option<Task<()>>,
+    pub(super) provider_anchor: Option<language::Anchor>,
     popover: Option<SignatureHelpPopover>,
     hidden_by: Option<SignatureHelpHiddenBy>,
 }
@@ -326,6 +374,7 @@ impl SignatureHelpState {
     }
 
     fn hide(&mut self, hidden_by: SignatureHelpHiddenBy) {
+        self.provider_anchor = None;
         if self.hidden_by.is_none() {
             self.popover = None;
             self.hidden_by = Some(hidden_by);

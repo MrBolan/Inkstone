@@ -497,7 +497,12 @@ impl Editor {
             }
 
             let editor_settings = EditorSettings::get_global(cx);
-            if bracket_inserted
+            let provider_signature_trigger = this
+                .completion_provider
+                .as_ref()
+                .is_some_and(|provider| provider.is_signature_help_trigger(&text));
+            if !provider_signature_trigger
+                && bracket_inserted
                 && (editor_settings.auto_signature_help
                     || editor_settings.show_signature_help_after_edits)
             {
@@ -527,7 +532,13 @@ impl Editor {
                     )
                 }
             }
-            this.trigger_completion_on_input(&text, trigger_in_words, window, cx);
+            if provider_signature_trigger {
+                // A function name's pending or visible completion menu would block its signature.
+                this.hide_context_menu(window, cx);
+                this.show_signature_help(&ShowSignatureHelp, window, cx);
+            } else {
+                this.trigger_completion_on_input(&text, trigger_in_words, window, cx);
+            }
             refresh_linked_ranges(this, window, cx);
             this.refresh_edit_prediction(
                 true,

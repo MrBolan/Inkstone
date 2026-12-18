@@ -1,4 +1,5 @@
 mod native_kernel;
+mod queries;
 use std::{fmt::Debug, future::Future, path::PathBuf};
 
 use futures::{channel::mpsc, future::Shared};
@@ -6,6 +7,7 @@ use gpui::{App, Entity, Task, WeakEntity, Window};
 use language::LanguageName;
 use log;
 pub use native_kernel::*;
+pub(crate) use queries::KernelQueries;
 
 mod remote_kernels;
 use project::{Project, ProjectPath, Toolchains, WorktreeId};
