@@ -18,9 +18,8 @@ use agent_ui::threads_archive_view::{
 };
 use agent_ui::{
     AcpThreadImportOnboarding, Agent, AgentPanel, AgentPanelEvent, AgentThreadSource,
-    ArchiveSelectedThread, CrossChannelImportOnboarding, DEFAULT_THREAD_TITLE, NewTerminalThread,
-    NewThread, RenameSelectedThread, TerminalId, ThreadId, ThreadImportModal,
-    ThreadTitleRegenerationResult, channels_with_threads, import_threads_from_other_channels,
+    ArchiveSelectedThread, DEFAULT_THREAD_TITLE, NewTerminalThread, NewThread,
+    RenameSelectedThread, TerminalId, ThreadId, ThreadImportModal, ThreadTitleRegenerationResult,
 };
 use agent_ui::{MessageEditorEvent, StateChange, thread_worktree_archive};
 use chrono::{DateTime, Utc};
@@ -43,7 +42,7 @@ use menu::{
 use notifications::status_toast::StatusToast;
 use platform_title_bar::{SidebarWindowControls, TitleBarSettings, apply_title_bar_insets};
 use project::project_settings::ProjectSettings;
-use project::{AgentId, AgentRegistryStore, Event as ProjectEvent, WorktreeId};
+use project::{AgentRegistryStore, Event as ProjectEvent, WorktreeId};
 use recent_projects::sidebar_recent_projects::SidebarRecentProjects;
 use remote::RemoteConnectionOptions;
 use ui::utils::platform_title_bar_height;
@@ -325,11 +324,18 @@ fn draft_display_label_for_thread_metadata(
     Some((placeholder, DraftKind::Empty))
 }
 
+fn thread_agent_is_available(metadata: &ThreadMetadata) -> bool {
+    Agent::from(metadata.agent_id.clone()).is_available_in_inkstone()
+}
+
 fn thread_metadata_would_render_sidebar_row(
     metadata: &ThreadMetadata,
     workspace: &ThreadEntryWorkspace,
     cx: &App,
 ) -> bool {
+    if !thread_agent_is_available(metadata) {
+        return false;
+    }
     if !metadata.is_draft() {
         return true;
     }
@@ -970,15 +976,6 @@ pub struct Sidebar {
     _subscriptions: Vec<gpui::Subscription>,
     _draft_editor_observations: Vec<gpui::Subscription>,
     update_task: Option<Task<()>>,
-    /// For the thread import banners, if there is just one we show "Import
-    /// Threads" but if we are showing both the external agents and other
-    /// channels import banners then we change the text to disambiguate the
-    /// buttons. This field tracks whether we were using verbose labels so they
-    /// can stay stable after dismissing one of the banners.
-    import_banners_use_verbose_labels: Option<bool>,
-    /// Display names of other release channels that have threads available to
-    /// import.
-    cross_channel_import_channels: Vec<SharedString>,
 }
 
 impl Sidebar {
@@ -1092,17 +1089,6 @@ impl Sidebar {
         )
         .detach();
 
-        let channels_with_threads = channels_with_threads(cx);
-        cx.spawn(async move |this, cx| {
-            let channels = channels_with_threads.await;
-            this.update(cx, |this, cx| {
-                this.cross_channel_import_channels = channels;
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-
         let deferred_multi_workspace = multi_workspace.downgrade();
         cx.defer_in(window, move |this, window, cx| {
             if let Some(multi_workspace) = deferred_multi_workspace.upgrade() {
@@ -1146,8 +1132,6 @@ impl Sidebar {
             _subscriptions: Vec::new(),
             _draft_editor_observations: Vec::new(),
             update_task: None,
-            import_banners_use_verbose_labels: None,
-            cross_channel_import_channels: Vec::new(),
         }
     }
 
@@ -1627,20 +1611,6 @@ impl Sidebar {
             .iter()
             .any(|ws| !workspace_path_list(ws, cx).paths().is_empty());
 
-        let resolve_agent_icon = |agent_id: &AgentId| -> (IconName, Option<SharedString>) {
-            let agent = Agent::from(agent_id.clone());
-            let icon = match agent {
-                Agent::NativeAgent => IconName::ZedAgent,
-                Agent::Custom { .. } => IconName::Terminal,
-
-                _ => IconName::ZedAgent,
-            };
-            let icon_from_external_svg = agent_server_store
-                .as_ref()
-                .and_then(|store| store.read(cx).agent_icon(&agent_id));
-            (icon, icon_from_external_svg)
-        };
-
         let groups = mw.project_groups(cx);
         let mut live_notified_terminal_ids: HashSet<TerminalId> = HashSet::new();
         for workspace in &workspaces {
@@ -1816,7 +1786,9 @@ impl Sidebar {
 
                 let make_thread_entry =
                     |row: ThreadMetadata, workspace: ThreadEntryWorkspace| -> Arc<ThreadEntry> {
-                        let (icon, icon_from_external_svg) = resolve_agent_icon(&row.agent_id);
+                        let icon_from_external_svg = agent_server_store
+                            .as_ref()
+                            .and_then(|store| store.read(cx).agent_icon(&row.agent_id));
                         let worktrees =
                             worktree_info_from_thread_paths(&row.worktree_paths, &branch_by_path);
                         // Start drafts as `WithContent`; the post-processing
@@ -1825,7 +1797,7 @@ impl Sidebar {
                         let draft = row.is_draft().then_some(DraftKind::WithContent);
                         Arc::new(ThreadEntry {
                             metadata: row,
-                            icon,
+                            icon: IconName::Sparkle,
                             icon_from_external_svg,
                             status: AgentThreadStatus::default(),
                             workspace,
@@ -1846,6 +1818,7 @@ impl Sidebar {
                 for row in thread_store
                     .read(cx)
                     .entries_for_main_worktree_path(group_key.path_list(), group_host)
+                    .filter(|metadata| thread_agent_is_available(metadata))
                     .cloned()
                 {
                     if !seen_thread_ids.insert(row.thread_id) {
@@ -1862,6 +1835,7 @@ impl Sidebar {
                 for row in thread_store
                     .read(cx)
                     .entries_for_path(group_key.path_list(), group_host)
+                    .filter(|metadata| thread_agent_is_available(metadata))
                     .cloned()
                 {
                     if !seen_thread_ids.insert(row.thread_id) {
@@ -1890,6 +1864,7 @@ impl Sidebar {
                     for row in thread_store
                         .read(cx)
                         .entries_for_path(&ws_paths, group_host)
+                        .filter(|metadata| thread_agent_is_available(metadata))
                         .cloned()
                     {
                         if !seen_thread_ids.insert(row.thread_id) {
@@ -1907,6 +1882,7 @@ impl Sidebar {
                     for row in thread_store
                         .read(cx)
                         .entries_for_path(worktree_path_list, group_host)
+                        .filter(|metadata| thread_agent_is_available(metadata))
                         .cloned()
                     {
                         if !seen_thread_ids.insert(row.thread_id) {
@@ -2169,6 +2145,7 @@ impl Sidebar {
                     let group_thread_ids = store
                         .entries_for_main_worktree_path(group_key.path_list(), group_host)
                         .chain(store.entries_for_path(group_key.path_list(), group_host))
+                        .filter(|metadata| thread_agent_is_available(metadata))
                         .map(|m| m.thread_id)
                         .collect::<HashSet<_>>();
                     current_thread_ids.extend(group_thread_ids.iter());
@@ -3779,7 +3756,7 @@ impl Sidebar {
             return;
         };
         let agent = Agent::from(metadata.agent_id.clone());
-        if agent.is_native() || !cx.has_flag::<AcpBetaFeatureFlag>() {
+        if !agent.is_available_in_inkstone() || !cx.has_flag::<AcpBetaFeatureFlag>() {
             return;
         }
         let workspace =
@@ -3973,6 +3950,9 @@ impl Sidebar {
         window: &mut Window,
         cx: &mut App,
     ) {
+        if !thread_agent_is_available(metadata) {
+            return;
+        }
         let load_thread = |agent_panel: Entity<AgentPanel>,
                            metadata: &ThreadMetadata,
                            focus: bool,
@@ -4418,6 +4398,9 @@ impl Sidebar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !thread_agent_is_available(&metadata) {
+            return;
+        }
         let thread_id = metadata.thread_id;
         let weak_archive_view = match &self.view {
             SidebarView::Archive(view) => Some(view.downgrade()),
@@ -5201,10 +5184,12 @@ impl Sidebar {
         let draft_thread_ids = ThreadMetadataStore::global(cx)
             .read(cx)
             .unarchived_draft_ids_matching(|thread| {
-                targets.iter().any(|(path, remote_connection)| {
-                    thread.matches_remote_connection(*remote_connection)
-                        && thread.references_folder_path(path)
-                }) && !Self::thread_blocks_worktree_archive(thread, &archive_workspaces, cx)
+                thread_agent_is_available(thread)
+                    && targets.iter().any(|(path, remote_connection)| {
+                        thread.matches_remote_connection(*remote_connection)
+                            && thread.references_folder_path(path)
+                    })
+                    && !Self::thread_blocks_worktree_archive(thread, &archive_workspaces, cx)
             });
         if draft_thread_ids.is_empty() {
             return;
@@ -7906,7 +7891,7 @@ impl Sidebar {
     }
 
     fn should_render_acp_import_onboarding(&self, cx: &App) -> bool {
-        let has_external_agents = self
+        let has_codex = self
             .active_workspace(cx)
             .map(|ws| {
                 ws.read(cx)
@@ -7914,84 +7899,25 @@ impl Sidebar {
                     .read(cx)
                     .agent_server_store()
                     .read(cx)
-                    .has_external_agents()
+                    .external_agents()
+                    .any(|id| Agent::from(id.clone()).is_codex())
             })
             .unwrap_or(false);
 
-        has_external_agents && !AcpThreadImportOnboarding::dismissed(cx)
+        has_codex && !AcpThreadImportOnboarding::dismissed(cx)
     }
 
-    fn render_acp_import_onboarding(
-        &mut self,
-        verbose_labels: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    fn render_acp_import_onboarding(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let on_import = cx.listener(|this, _, window, cx| {
             this.show_archive(window, cx);
             this.show_thread_import_modal("external_agent_onboarding", window, cx);
         });
         render_import_onboarding_banner(
             "acp",
-            "Looking for threads from external agents?",
-            "Import threads from agents like Claude Agent, Codex, and more, whether started in Zed or another client.",
-            if verbose_labels {
-                "Import Threads from External Agents"
-            } else {
-                "Import Threads"
-            },
+            "Looking for your Codex threads?",
+            "Import conversations you started in other Codex clients on this computer.",
+            "Import Codex Threads",
             |_, _window, cx| AcpThreadImportOnboarding::dismiss(cx),
-            on_import,
-            cx,
-        )
-    }
-
-    fn should_render_cross_channel_import_onboarding(&self, cx: &App) -> bool {
-        !CrossChannelImportOnboarding::dismissed(cx)
-            && !self.cross_channel_import_channels.is_empty()
-    }
-
-    fn render_cross_channel_import_onboarding(
-        &mut self,
-        verbose_labels: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let channel_names = self
-            .cross_channel_import_channels
-            .iter()
-            .map(SharedString::as_str)
-            .join(" and ");
-
-        let description = format!(
-            "Import threads from {} to continue where you left off.",
-            channel_names
-        );
-
-        let on_import = cx.listener(|this, _, _window, cx| {
-            telemetry::event!(
-                "Agent Threads Import Clicked",
-                source = "cross_channel_onboarding",
-                side = match this.side(cx) {
-                    SidebarSide::Left => "left",
-                    SidebarSide::Right => "right",
-                }
-            );
-            CrossChannelImportOnboarding::dismiss(cx);
-            if let Some(workspace) = this.active_workspace(cx) {
-                workspace.update(cx, |workspace, cx| {
-                    import_threads_from_other_channels(workspace, cx);
-                });
-            }
-        });
-        render_import_onboarding_banner(
-            "channel",
-            "Threads found from other channels",
-            description,
-            if verbose_labels {
-                "Import Threads from Other Channels"
-            } else {
-                "Import Threads"
-            },
-            |_, _window, cx| CrossChannelImportOnboarding::dismiss(cx),
             on_import,
             cx,
         )
@@ -8435,20 +8361,8 @@ impl Render for Sidebar {
                     }),
                 SidebarView::Archive(archive_view) => this.child(archive_view.clone()),
             })
-            .map(|this| {
-                let show_acp = self.should_render_acp_import_onboarding(cx);
-                let show_cross_channel = self.should_render_cross_channel_import_onboarding(cx);
-
-                let verbose = *self
-                    .import_banners_use_verbose_labels
-                    .get_or_insert(show_acp && show_cross_channel);
-
-                this.when(show_acp, |this| {
-                    this.child(self.render_acp_import_onboarding(verbose, cx))
-                })
-                .when(show_cross_channel, |this| {
-                    this.child(self.render_cross_channel_import_onboarding(verbose, cx))
-                })
+            .when(self.should_render_acp_import_onboarding(cx), |this| {
+                this.child(self.render_acp_import_onboarding(cx))
             })
             .child(self.render_sidebar_bottom_bar(cx))
     }
@@ -8466,6 +8380,13 @@ fn all_thread_infos_for_workspace(
         .conversation_views()
         .into_iter()
         .filter_map(|conversation_view| {
+            if !conversation_view
+                .read(cx)
+                .agent_key()
+                .is_available_in_inkstone()
+            {
+                return None;
+            }
             let is_waiting_for_input = conversation_view
                 .read(cx)
                 .root_thread_is_waiting_for_input(cx);

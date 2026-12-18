@@ -189,6 +189,13 @@ impl AgentConnectionStore {
         server: Rc<dyn AgentServer>,
         cx: &mut Context<Self>,
     ) -> Entity<AgentConnectionEntry> {
+        // Old workspace and import records may still refer to other agents.
+        // Never resume them with different credentials or a different backend.
+        if !key.is_available_in_inkstone() || self.project.read(cx).is_via_collab() {
+            return cx.new(|_| AgentConnectionEntry::Error {
+                error: LoadError::Other("This session is unavailable in Inkstone. Open a local or SSH project and start a Codex thread.".into()),
+            });
+        }
         if let Some(entry) = self.entries.get(&key) {
             return entry.clone();
         }
@@ -397,6 +404,32 @@ mod tests {
             atomic::{AtomicBool, Ordering},
         },
     };
+
+    #[gpui::test]
+    async fn inkstone_rejects_other_agents_before_connecting(cx: &mut TestAppContext) {
+        init_test(cx);
+        let fs = FakeFs::new(cx.executor());
+        fs.insert_tree("/project", serde_json::json!({})).await;
+        let project = Project::test(fs, [Path::new("/project")], cx).await;
+        let store = cx.new(|cx| AgentConnectionStore::new(project, cx));
+        for key in [
+            Agent::NativeAgent,
+            Agent::from(project::AgentId::new("claude-acp")),
+        ] {
+            let entry = store.update(cx, |store, cx| {
+                store.request_connection(
+                    key.clone(),
+                    Rc::new(StubAgentServer::new(StubAgentConnection::new())),
+                    cx,
+                )
+            });
+            assert!(entry.read_with(cx, |entry, _| matches!(
+                entry,
+                AgentConnectionEntry::Error { .. }
+            )));
+            assert!(store.read_with(cx, |store, _| store.entry(&key).is_none()));
+        }
+    }
 
     #[gpui::test]
     async fn test_connection_owner_shutdown_includes_replaced_connections(cx: &mut TestAppContext) {

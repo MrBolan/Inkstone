@@ -1,8 +1,8 @@
 use gpui::{Action as _, App};
 use itertools::Itertools as _;
 use settings::{
-    AudioInputDeviceName, AudioOutputDeviceName, EditPredictionDataCollectionChoice,
-    LanguageSettingsContent, SemanticTokens, SettingsContent,
+    AudioInputDeviceName, AudioOutputDeviceName, LanguageSettingsContent, SemanticTokens,
+    SettingsContent,
 };
 use std::sync::{Arc, OnceLock};
 use strum::{EnumMessage, IntoDiscriminant as _, VariantArray};
@@ -13,7 +13,7 @@ use crate::{
     ActionLink, DynamicItem, PROJECT, SettingField, SettingItem, SettingsFieldMetadata,
     SettingsPage, SettingsPageItem, SubPageLink, USER, active_language, all_language_names,
     pages::{
-        open_audio_test_window, render_edit_prediction_setup_page, render_external_agents_page,
+        open_audio_test_window, render_codex_page, render_edit_prediction_setup_page,
         render_llm_providers_page, render_mcp_servers_page, render_sandbox_settings_page,
         render_skills_setup_page, render_tool_permissions_setup_page,
     },
@@ -78,7 +78,7 @@ pub(crate) fn settings_data(cx: &App) -> Vec<SettingsPage> {
         terminal_page(),
         version_control_page(),
         collaboration_page(),
-        ai_page(cx),
+        ai_page(),
         network_page(),
         developer_page(cx),
     ]
@@ -4425,7 +4425,7 @@ fn window_and_layout_page() -> SettingsPage {
         ]
     }
 
-    fn title_bar_section() -> [SettingsPageItem; 13] {
+    fn title_bar_section() -> [SettingsPageItem; 11] {
         [
             SettingsPageItem::SectionHeader("Title Bar"),
             SettingsPageItem::SettingItem(SettingItem {
@@ -4558,27 +4558,8 @@ fn window_and_layout_page() -> SettingsPage {
                 files: USER,
             }),
             SettingsPageItem::SettingItem(SettingItem {
-                title: "Show Sign In",
-                description: "Show the sign in button in the titlebar.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("title_bar.show_sign_in"),
-                    pick: |settings_content| {
-                        settings_content.title_bar.as_ref()?.show_sign_in.as_ref()
-                    },
-                    write: |settings_content, value, _| {
-                        settings_content
-                            .title_bar
-                            .get_or_insert_default()
-                            .show_sign_in = value;
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Show User Menu",
-                description: "Show the user menu button in the titlebar.",
+                title: "Show Settings Menu",
+                description: "Show the settings menu button in the titlebar.",
                 field: Box::new(SettingField {
                     organization_override: None,
                     json_path: Some("title_bar.show_user_menu"),
@@ -4590,29 +4571,6 @@ fn window_and_layout_page() -> SettingsPage {
                             .title_bar
                             .get_or_insert_default()
                             .show_user_menu = value;
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Show User Picture",
-                description: "Show user picture in the titlebar.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("title_bar.show_user_picture"),
-                    pick: |settings_content| {
-                        settings_content
-                            .title_bar
-                            .as_ref()?
-                            .show_user_picture
-                            .as_ref()
-                    },
-                    write: |settings_content, value, _| {
-                        settings_content
-                            .title_bar
-                            .get_or_insert_default()
-                            .show_user_picture = value;
                     },
                 }),
                 metadata: None,
@@ -9126,13 +9084,13 @@ fn collaboration_page() -> SettingsPage {
     }
 }
 
-fn ai_page(cx: &App) -> SettingsPage {
+fn ai_page() -> SettingsPage {
     fn general_section() -> [SettingsPageItem; 8] {
         [
             SettingsPageItem::SectionHeader("General"),
             SettingsPageItem::SettingItem(SettingItem {
                 title: "Disable AI",
-                description: "Whether to disable all AI features in Zed.",
+                description: "Whether to disable all AI features in Inkstone.",
                 field: Box::new(SettingField {
                     organization_override: None,
                     json_path: Some("disable_ai"),
@@ -9223,7 +9181,10 @@ fn ai_page(cx: &App) -> SettingsPage {
                 title: "LLM Providers".into(),
                 r#type: Default::default(),
                 json_path: Some("llm_providers"),
-                description: Some("Configure natively-included model providers.".into()),
+                description: Some(
+                    "Configure model providers for editor features. Codex uses its own sign-in."
+                        .into(),
+                ),
                 search_aliases: &[
                     "ai",
                     "amazon",
@@ -9255,32 +9216,14 @@ fn ai_page(cx: &App) -> SettingsPage {
                 render: render_llm_providers_page,
             }),
             SettingsPageItem::SubPageLink(SubPageLink {
-                title: "External Agents".into(),
+                title: "Codex".into(),
                 r#type: Default::default(),
                 json_path: Some("agent_servers"),
-                description: Some(
-                    "View, add, and remove agents connected through the Agent Client Protocol."
-                        .into(),
-                ),
-                search_aliases: &[
-                    "acp",
-                    "agent client protocol",
-                    "amp",
-                    "claude agent",
-                    "claude code",
-                    "codex",
-                    "copilot cli",
-                    "cursor",
-                    "external agent",
-                    "factory droid",
-                    "github copilot",
-                    "grok build",
-                    "junie",
-                    "opencode",
-                ],
+                description: Some("Learn how to sign in and start a Codex thread.".into()),
+                search_aliases: &["acp", "agent client protocol", "openai", "chatgpt"],
                 in_json: false,
                 files: USER,
-                render: render_external_agents_page,
+                render: render_codex_page,
             }),
             SettingsPageItem::SubPageLink(SubPageLink {
                 title: "MCP Servers".into(),
@@ -9297,7 +9240,7 @@ fn ai_page(cx: &App) -> SettingsPage {
         ]
     }
 
-    fn agent_configuration_section(_cx: &App) -> Box<[SettingsPageItem]> {
+    fn agent_configuration_section() -> Box<[SettingsPageItem]> {
         let mut items = vec![SettingsPageItem::SectionHeader("Agent Configuration")];
 
         items.extend([
@@ -9519,7 +9462,7 @@ fn ai_page(cx: &App) -> SettingsPage {
             }),
             SettingsPageItem::SettingItem(SettingItem {
                 title: "Terminal Thread Init Command",
-                description: "Command to automatically run when Zed creates a Terminal Thread shell in the agent panel. Runs in your configured shell.",
+                description: "Command to automatically run when Inkstone creates a terminal thread in the Agent Panel. Runs in your configured shell.",
                 field: Box::new(SettingField {
                     organization_override: None,
                     json_path: Some("agent.terminal_init_command"),
@@ -9538,36 +9481,13 @@ fn ai_page(cx: &App) -> SettingsPage {
                     },
                 }),
                 metadata: Some(Box::new(SettingsFieldMetadata {
-                    placeholder: Some("e.g. claude"),
+                    placeholder: Some("e.g. pwd"),
                     display_confirm_button: true,
                     display_clear_button: true,
                     confirm_on_focus_out: true,
                     treat_missing_text_as_empty: true,
                     ..Default::default()
                 })),
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Terminal Output Limit (Bytes)",
-                description: "Maximum size in bytes of a terminal tool command's output that is sent to the agent, when the command didn't request specific head/tail lines. Output beyond this limit is truncated.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("agent.terminal_output_limit_bytes"),
-                    pick: |settings_content| {
-                        settings_content
-                            .agent
-                            .as_ref()?
-                            .terminal_output_limit_bytes
-                            .as_ref()
-                    },
-                    write: |settings_content, value, _| {
-                        settings_content
-                            .agent
-                            .get_or_insert_default()
-                            .terminal_output_limit_bytes = value;
-                    },
-                }),
-                metadata: None,
                 files: USER,
             }),
             SettingsPageItem::SettingItem(SettingItem {
@@ -9700,90 +9620,13 @@ fn ai_page(cx: &App) -> SettingsPage {
                 metadata: None,
                 files: USER,
             }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Auto-Generate Thread Titles",
-                description: "Whether to automatically generate a title for Zed Agent threads using the summary model. When disabled, titles are only created when manually requested.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("agent.auto_generate_thread_titles"),
-                    pick: |settings_content| {
-                        settings_content
-                            .agent
-                            .as_ref()?
-                            .auto_generate_thread_titles
-                            .as_ref()
-                    },
-                    write: |settings_content, value, _| {
-                        settings_content
-                            .agent
-                            .get_or_insert_default()
-                            .auto_generate_thread_titles = value;
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
         ]);
 
-        items.extend([
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Auto Compact",
-                description: "Automatically compact the agent's context when it grows too large, summarizing earlier messages to free up room in the model's context window.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("agent.auto_compact.enabled"),
-                    pick: |settings_content| {
-                        settings_content
-                            .agent
-                            .as_ref()?
-                            .auto_compact
-                            .as_ref()?
-                            .enabled
-                            .as_ref()
-                    },
-                    write: |settings_content, value, _| {
-                        settings_content
-                            .agent
-                            .get_or_insert_default()
-                            .auto_compact
-                            .get_or_insert_default()
-                            .enabled = value;
-                    },
-                }),
-                metadata: None,
-                files: USER,
-            }),
-            SettingsPageItem::SettingItem(SettingItem {
-                title: "Auto Compact Threshold",
-                description: "When auto compaction runs. A percentage string like \"90%\" is measured against the context window. A positive integer is the number of used tokens to compact after. A negative integer is the number of tokens remaining in the context window before compacting.",
-                field: Box::new(SettingField {
-                    organization_override: None,
-                    json_path: Some("agent.auto_compact.threshold"),
-                    pick: |settings_content| {
-                        settings_content
-                            .agent
-                            .as_ref()?
-                            .auto_compact
-                            .as_ref()?
-                            .threshold
-                            .as_ref()
-                    },
-                    write: |settings_content, value, _| {
-                        settings_content
-                            .agent
-                            .get_or_insert_default()
-                            .auto_compact
-                            .get_or_insert_default()
-                            .threshold = value;
-                    },
-                }),
-                metadata: Some(Box::new(SettingsFieldMetadata {
-                    placeholder: Some("90%"),
-                    ..Default::default()
-                })),
-                files: USER,
-            }),
-        ]);
+        // These permissions belong to Zed's native agent. Codex enforces its own policy.
+        items.retain(|item| {
+            !matches!(item, SettingsPageItem::SubPageLink(link)
+                if matches!(link.json_path, Some(zed_actions::AGENT_SANDBOX_SETTINGS_PATH | "agent.tool_permissions")))
+        });
 
         items.into_boxed_slice()
     }
@@ -9823,7 +9666,7 @@ fn ai_page(cx: &App) -> SettingsPage {
         items: concat_sections!(
             @vec,
             general_section(),
-            agent_configuration_section(cx),
+            agent_configuration_section(),
             edit_prediction_language_settings_section(),
             edit_prediction_display_sub_section(),
         )
@@ -11754,53 +11597,18 @@ fn non_editor_language_settings_data() -> Box<[SettingsPageItem]> {
     )
 }
 
-fn edit_prediction_language_settings_section() -> [SettingsPageItem; 5] {
+fn edit_prediction_language_settings_section() -> [SettingsPageItem; 4] {
     [
         SettingsPageItem::SectionHeader("Edit Predictions"),
         SettingsPageItem::SubPageLink(SubPageLink {
             title: "Configure Providers".into(),
             r#type: Default::default(),
             json_path: Some("edit_predictions.providers"),
-            description: Some("Set up different edit prediction providers in complement to Zed's built-in Zeta model.".into()),
+            description: Some("Choose and configure a provider for edit predictions.".into()),
             search_aliases: &[],
             in_json: false,
             files: USER,
-            render: render_edit_prediction_setup_page
-        }),
-        SettingsPageItem::SettingItem(SettingItem {
-            title: "Data Collection",
-            description: "Controls whether Zed may collect training data when using Zed's Edit Predictions. Data is only collected for files in projects detected as open source. The default value uses the preference previously set via the status-bar toggle, or false if no preference has been stored.",
-            field: Box::new(SettingField {
-                organization_override: Some(|org_settings| {
-                    const DATA_COLLECTION_DISABLED: EditPredictionDataCollectionChoice = EditPredictionDataCollectionChoice::No;
-
-                    if !org_settings.edit_prediction.is_feedback_enabled {
-                        Some(&DATA_COLLECTION_DISABLED)
-                    } else {
-                        None
-                    }
-                }),
-                json_path: Some("edit_predictions.allow_data_collection"),
-                pick: |settings_content| {
-                    settings_content
-                        .project
-                        .all_languages
-                        .edit_predictions
-                        .as_ref()?
-                        .allow_data_collection
-                        .as_ref()
-                },
-                write: |settings_content, value, _app| {
-                    settings_content
-                        .project
-                        .all_languages
-                        .edit_predictions
-                        .get_or_insert_default()
-                        .allow_data_collection = value;
-                },
-            }),
-            metadata: None,
-            files: USER,
+            render: render_edit_prediction_setup_page,
         }),
         SettingsPageItem::SettingItem(SettingItem {
             title: "Show Edit Predictions",
@@ -11896,6 +11704,55 @@ fn write_helix_mode_inner(settings: &mut SettingsContent, value: Option<bool>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inkstone_keeps_settings_menu_without_account_controls() {
+        let page = window_and_layout_page();
+        let fields: Vec<_> = page
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                SettingsPageItem::SettingItem(item) => item.field.json_path(),
+                _ => None,
+            })
+            .collect();
+        assert!(fields.contains(&"title_bar.show_user_menu"));
+        assert!(!fields.contains(&"title_bar.show_sign_in"));
+        assert!(!fields.contains(&"title_bar.show_user_picture"));
+    }
+
+    #[test]
+    fn inkstone_offers_codex_without_native_agent_controls() {
+        let page = ai_page();
+        let mut codex = false;
+        for item in &page.items {
+            match item {
+                SettingsPageItem::SubPageLink(link) => match link.json_path {
+                    Some("agent_servers") => {
+                        assert_eq!(link.title.as_ref(), "Codex");
+                        codex = true;
+                    }
+                    Some(zed_actions::AGENT_SANDBOX_SETTINGS_PATH | "agent.tool_permissions") => {
+                        panic!("unexpected native agent controls: {}", link.title);
+                    }
+                    _ => {}
+                },
+                SettingsPageItem::SettingItem(item) => {
+                    assert!(!matches!(
+                        item.field.json_path(),
+                        Some(
+                            "agent.auto_generate_thread_titles"
+                                | "agent.auto_compact.enabled"
+                                | "agent.auto_compact.threshold"
+                                | "agent.terminal_output_limit_bytes"
+                        )
+                    ));
+                }
+                _ => {}
+            }
+        }
+        assert!(codex);
+    }
 
     #[test]
     fn test_write_vim_helix_mode() {

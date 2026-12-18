@@ -32,7 +32,7 @@ pub struct OpenRecentProject {
 actions!(
     zed,
     [
-        /// Show the Zed welcome screen
+        /// Show the Inkstone welcome screen
         ShowWelcome
     ]
 );
@@ -333,7 +333,8 @@ impl WelcomePage {
         let focus = self.focus_handle.clone();
         let color = cx.theme().colors();
 
-        let description = "Run multiple threads at once, mix and match any ACP-compatible agent, and keep work conflict-free with worktrees.";
+        let description =
+            "Ask Codex about your selection or start a thread to work on your project.";
 
         v_flex()
             .w_full()
@@ -350,11 +351,11 @@ impl WelcomePage {
                 h_flex()
                     .gap_1p5()
                     .child(
-                        Icon::new(IconName::ZedAssistant)
+                        Icon::new(IconName::Sparkle)
                             .color(Color::Muted)
                             .size(IconSize::Small),
                     )
-                    .child(Label::new("Collaborate with Agents")),
+                    .child(Label::new("Work with Codex")),
             )
             .child(
                 Label::new(description)
@@ -451,9 +452,9 @@ impl Render for WelcomePage {
         };
 
         let welcome_label = if self.fallback_to_recent_projects {
-            "Welcome back to Suzuri"
+            "Welcome back to Inkstone"
         } else {
-            "Welcome to Suzuri"
+            "Welcome to Inkstone"
         };
 
         h_flex()

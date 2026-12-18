@@ -39,6 +39,7 @@ pub(crate) fn render_llm_providers_page(
         .children(
             providers
                 .iter()
+                .filter(|provider| provider.id() != language_model::ZED_CLOUD_PROVIDER_ID)
                 .enumerate()
                 .map(|(index, provider)| {
                     render_provider_section(settings_window, provider, index == 0, window, cx)
@@ -296,7 +297,7 @@ fn render_api_key_providers_item(
                         )
                         .child(
                             Label::new(format!(
-                                "Or set the {env_var_name} env var and restart Zed for it to take effect."
+                                "Or set the {env_var_name} env var and restart Inkstone for it to take effect."
                             ))
                             .size(LabelSize::XSmall)
                             .color(Color::Muted),

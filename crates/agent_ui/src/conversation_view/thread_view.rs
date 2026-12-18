@@ -2735,8 +2735,7 @@ impl ThreadView {
                 ThreadError::ZedPaymentRequired => (
                     "payment_required",
                     None,
-                    "You reached your free usage limit. Upgrade to Zed Pro for more prompts."
-                        .into(),
+                    "The service reported a usage limit.".into(),
                 ),
                 ThreadError::Refusal => {
                     let model_or_agent_name = self.current_model_name(cx);
@@ -13050,7 +13049,13 @@ impl ThreadView {
             ThreadError::AuthenticationRequired(error) => {
                 self.render_authentication_required_error(error.clone(), cx)
             }
-            ThreadError::ZedPaymentRequired => self.render_zed_payment_required_error(cx),
+            ThreadError::ZedPaymentRequired => self.render_error_callout(
+                "Usage Limit",
+                "The service reported a usage limit.".into(),
+                false,
+                false,
+                cx,
+            ),
             ThreadError::RateLimitExceeded { provider } => self.render_error_callout(
                 "Rate Limit Reached",
                 format!(
@@ -13179,52 +13184,6 @@ impl ThreadView {
                     .gap_0p5()
                     .child(self.authenticate_button(cx))
                     .child(self.create_copy_button(error)),
-            )
-            .dismiss_action(self.dismiss_error_button(cx))
-    }
-
-    fn render_zed_payment_required_error(&self, cx: &mut Context<Self>) -> Callout {
-        const ERROR_MESSAGE: &str =
-            "You reached your free usage limit. Upgrade to Zed Pro for more prompts.";
-        const DELTA_PLAN_ERROR_MESSAGE: &str =
-            "Your organization is on a Delta plan. Create a new organization to subscribe to Zed.";
-
-        let is_on_delta_plan = matches!(
-            self.thread
-                .read(cx)
-                .project()
-                .read(cx)
-                .user_store()
-                .read(cx)
-                .plan(),
-            Some(cloud_api_types::Plan::DeltaTrial | cloud_api_types::Plan::DeltaPayAsYouGo)
-        );
-        let (message, action) = if is_on_delta_plan {
-            (
-                DELTA_PLAN_ERROR_MESSAGE,
-                Button::new("manage_subscription", "Manage Subscription")
-                    .label_size(LabelSize::Small)
-                    .style(ButtonStyle::Tinted(ui::TintColor::Accent))
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.clear_thread_error(cx);
-                        cx.open_url(&zed_urls::account_url(cx));
-                    }))
-                    .into_any_element(),
-            )
-        } else {
-            (ERROR_MESSAGE, self.upgrade_button(cx).into_any_element())
-        };
-
-        Callout::new()
-            .severity(Severity::Error)
-            .icon(IconName::XCircle)
-            .title("Free Usage Exceeded")
-            .description(message)
-            .actions_slot(
-                h_flex()
-                    .gap_0p5()
-                    .child(action)
-                    .child(self.create_copy_button(message)),
             )
             .dismiss_action(self.dismiss_error_button(cx))
     }
@@ -13387,18 +13346,6 @@ impl ThreadView {
             .on_click(cx.listener(|this, _, window, cx| {
                 this.clear_thread_error(cx);
                 window.dispatch_action(NewThread.boxed_clone(), cx);
-            }))
-    }
-
-    fn upgrade_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        Button::new("upgrade", "Upgrade")
-            .label_size(LabelSize::Small)
-            .style(ButtonStyle::Tinted(ui::TintColor::Accent))
-            .on_click(cx.listener({
-                move |this, _, _, cx| {
-                    this.clear_thread_error(cx);
-                    cx.open_url(&zed_urls::upgrade_to_zed_pro_url(cx));
-                }
             }))
     }
 
@@ -13976,22 +13923,6 @@ impl ThreadView {
                 .icon(icon)
                 .title(title)
                 .description(description)
-                .actions_slot(
-                    h_flex().gap_0p5().child(
-                        Button::new("start-new-thread", "Start New Thread")
-                            .label_size(LabelSize::Small)
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let session_id = this.thread.read(cx).session_id().clone();
-                                window.dispatch_action(
-                                    crate::NewNativeAgentThreadFromSummary {
-                                        from_session_id: session_id,
-                                    }
-                                    .boxed_clone(),
-                                    cx,
-                                );
-                            })),
-                    ),
-                )
                 .dismiss_action(self.dismiss_error_button(cx)),
         )
     }

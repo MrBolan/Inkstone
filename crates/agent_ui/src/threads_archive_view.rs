@@ -275,7 +275,9 @@ impl ThreadsArchiveView {
         // user just deleted the last one), fall back to showing all threads
         // so they aren't stranded with an empty list and a disabled toggle.
         if self.thread_filter == ThreadFilter::ArchivedOnly
-            && store.archived_entries().next().is_none()
+            && !store
+                .archived_entries()
+                .any(|t| crate::Agent::from(t.agent_id.clone()).is_available_in_inkstone())
         {
             self.thread_filter = ThreadFilter::All;
         }
@@ -283,6 +285,7 @@ impl ThreadsArchiveView {
         let thread_filter = self.thread_filter;
         let sessions = store
             .entries()
+            .filter(|t| crate::Agent::from(t.agent_id.clone()).is_available_in_inkstone())
             .filter(|t| match thread_filter {
                 ThreadFilter::All => true,
                 ThreadFilter::ArchivedOnly => t.archived,
@@ -964,7 +967,9 @@ impl ThreadsArchiveView {
 
         let has_archived_threads = {
             let store = ThreadMetadataStore::global(cx).read(cx);
-            store.archived_entries().next().is_some()
+            store
+                .archived_entries()
+                .any(|t| crate::Agent::from(t.agent_id.clone()).is_available_in_inkstone())
         };
 
         let count_label = if entry_count == 1 {
@@ -2044,7 +2049,7 @@ mod tests {
         let metadata = ThreadMetadata {
             thread_id: ThreadId::new(),
             session_id: Some(acp::SessionId::new("session")),
-            agent_id: agent::ZED_AGENT_ID.clone(),
+            agent_id: crate::Agent::codex().id(),
             title: Some("Generated".into()),
             title_override: Some("Renamed".into()),
             updated_at: Utc::now(),

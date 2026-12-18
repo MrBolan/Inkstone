@@ -250,7 +250,6 @@
       "ctrl-n": "agent::NewThread",
       "ctrl--": "pane::GoBack",
       "shift-alt-l": "agent::ManageSkills",
-      "shift-alt-p": "agent::ManageProfiles",
       "ctrl-i": "agent::ToggleProfileSelector",
       "shift-tab": "agent::CycleModeSelector",
       "shift-alt-/": "agent::ToggleModelSelector",
@@ -1521,8 +1520,6 @@
       "ctrl--": ["zed::DecreaseUiFontSize", { "persist": false }],
       "ctrl-0": ["zed::ResetUiFontSize", { "persist": false }],
       "ctrl-enter": "onboarding::Finish",
-      "alt-shift-l": "onboarding::SignIn",
-      "shift-alt-a": "onboarding::OpenAccount",
     },
   },
   {

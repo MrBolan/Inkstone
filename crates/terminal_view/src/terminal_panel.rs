@@ -1879,7 +1879,7 @@ impl RenderOnce for InlineAssistTabBarButton {
                 }
             })
             .tooltip(move |_window, cx| {
-                Tooltip::for_action_in("Inline Assist", &InlineAssist::default(), &focus_handle, cx)
+                Tooltip::for_action_in("Open Codex", &InlineAssist::default(), &focus_handle, cx)
             })
     }
 }

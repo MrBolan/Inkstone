@@ -154,6 +154,7 @@ impl ThreadImportModal {
         let agent_entries = agent_server_store
             .read(cx)
             .external_agents()
+            .filter(|id| id.as_ref() == agent_servers::CODEX_ID)
             .map(|agent_id| {
                 let display_name = agent_server_store
                     .read(cx)

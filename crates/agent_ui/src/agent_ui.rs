@@ -2,7 +2,6 @@ mod agent_configuration;
 pub mod agent_connection_store;
 mod agent_diff;
 mod agent_panel;
-mod agent_registry_ui;
 mod buffer_codegen;
 mod completion_provider;
 mod config_options;
@@ -22,8 +21,6 @@ mod model_search;
 mod model_selector;
 mod model_selector_popover;
 mod profile_selector;
-// SUZURI: "Open Thread in Claude Code" in the agent panel menu.
-mod suzuri_open_in_claude_code;
 mod system_notifications;
 mod terminal_codegen;
 mod terminal_inline_assistant;
@@ -72,12 +69,10 @@ use util::{
 };
 use workspace::Workspace;
 
-use crate::agent_configuration::ManageProfilesModal;
 pub use crate::agent_connection_store::{ActiveAcpConnection, AgentConnectionStore};
 pub use crate::agent_panel::{
     AgentPanel, AgentPanelEvent, AgentPanelTerminalInfo, TerminalId, ThreadTitleRegenerationResult,
 };
-use crate::agent_registry_ui::AgentRegistryPage;
 pub use crate::inline_assistant::InlineAssistant;
 pub use crate::message_editor::MessageEditorEvent;
 pub use crate::thread_metadata_store::ThreadId;
@@ -539,6 +534,26 @@ impl From<AgentId> for Agent {
 }
 
 impl Agent {
+    pub fn codex() -> Self {
+        Self::Custom {
+            id: AgentId::new(agent_servers::CODEX_ID),
+        }
+    }
+
+    pub fn is_codex(&self) -> bool {
+        matches!(self, Self::Custom { id } if id.as_ref() == agent_servers::CODEX_ID)
+    }
+
+    pub fn is_available_in_inkstone(&self) -> bool {
+        #[cfg(any(test, feature = "test-support"))]
+        if matches!(self, Self::Stub)
+            || matches!(self, Self::Custom { id } if id.as_ref() == "Test")
+        {
+            return true;
+        }
+        self.is_codex()
+    }
+
     pub fn id(&self) -> AgentId {
         match self {
             Self::NativeAgent => agent::ZED_AGENT_ID.clone(),
@@ -555,6 +570,7 @@ impl Agent {
     pub fn label(&self) -> SharedString {
         match self {
             Self::NativeAgent => "Zed Agent".into(),
+            Self::Custom { .. } if self.is_codex() => "Codex".into(),
             Self::Custom { id, .. } => id.0.clone(),
             #[cfg(any(test, feature = "test-support"))]
             Self::Stub => "Stub Agent".into(),
@@ -655,25 +671,6 @@ pub fn init(
 ) {
     agent::ThreadStore::init_global(cx);
 
-    cx.set_global(agent_skills::SkillsUpdatedHook(std::rc::Rc::new(|cx| {
-        let workspaces: Vec<_> = workspace::AppState::global(cx)
-            .workspace_store
-            .read(cx)
-            .workspaces()
-            .cloned()
-            .collect();
-
-        for workspace in workspaces {
-            workspace
-                .update(cx, |workspace, cx| {
-                    if let Some(panel) = workspace.panel::<AgentPanel>(cx) {
-                        panel.update(cx, |panel, cx| panel.refresh_skills(cx));
-                    }
-                })
-                .ok();
-        }
-    })));
-
     if !is_eval {
         // Initializing the language model from the user settings messes with the eval, so we only initialize them when
         // we're not running inside of the eval.
@@ -686,51 +683,6 @@ pub fn init(
 
     inline_assistant::init(fs.clone(), prompt_builder.clone(), cx);
     terminal_inline_assistant::init(fs.clone(), prompt_builder, cx);
-    cx.observe_new(|workspace: &mut Workspace, _window, _cx| {
-        workspace.register_action(
-            move |workspace: &mut Workspace,
-                  _: &zed_actions::AcpRegistry,
-                  window: &mut Window,
-                  cx: &mut Context<Workspace>| {
-                let existing = workspace
-                    .active_pane()
-                    .read(cx)
-                    .items()
-                    .find_map(|item| item.downcast::<AgentRegistryPage>());
-
-                if let Some(existing) = existing {
-                    existing.update(cx, |_, cx| {
-                        project::AgentRegistryStore::global(cx)
-                            .update(cx, |store, cx| store.refresh(cx));
-                    });
-                    workspace.activate_item(&existing, true, true, window, cx);
-                } else {
-                    let registry_page = AgentRegistryPage::new(workspace, window, cx);
-                    workspace.add_item_to_active_pane(
-                        Box::new(registry_page),
-                        None,
-                        true,
-                        window,
-                        cx,
-                    );
-                }
-            },
-        );
-    })
-    .detach();
-    cx.observe_new(ManageProfilesModal::register).detach();
-    cx.observe_new(|workspace: &mut Workspace, _window, _cx| {
-        workspace.register_action(
-            |workspace: &mut Workspace,
-             _: &ImportThreadsFromOtherChannels,
-             _window: &mut Window,
-             cx: &mut Context<Workspace>| {
-                import_threads_from_other_channels(workspace, cx);
-            },
-        );
-    })
-    .detach();
-
     {
         let fs = fs.clone();
         cx.observe_new(move |workspace: &mut Workspace, _window, _cx| {
@@ -876,6 +828,13 @@ fn update_command_palette_filter(cx: &mut App) {
             TypeId::of::<ToggleEditPrediction>(),
         ];
 
+        filter.hide_action_types(&[
+            TypeId::of::<zed_actions::AcpRegistry>(),
+            TypeId::of::<ManageProfiles>(),
+            TypeId::of::<ImportThreadsFromOtherChannels>(),
+            TypeId::of::<NewNativeAgentThreadFromSummary>(),
+        ]);
+
         let manage_skills_action = [TypeId::of::<zed_actions::assistant::ManageSkills>()];
         let skill_creator_actions = [
             TypeId::of::<zed_actions::assistant::OpenSkillCreator>(),
@@ -925,8 +884,8 @@ fn update_command_palette_filter(cx: &mut App) {
                 }
             }
 
-            filter.show_namespace("zed_predict_onboarding");
-            filter.show_action_types(&[TypeId::of::<zed_actions::OpenZedPredictOnboarding>()]);
+            filter.hide_namespace("zed_predict_onboarding");
+            filter.hide_action_types(&[TypeId::of::<zed_actions::OpenZedPredictOnboarding>()]);
 
             filter.show_namespace("multi_workspace");
         }
@@ -1450,6 +1409,28 @@ mod tests {
             after_first, after_second,
             "second call should not change settings"
         );
+    }
+
+    #[test]
+    fn inkstone_only_accepts_the_codex_registry_id() {
+        let codex = Agent::codex();
+        assert_eq!(codex.id().as_ref(), "codex-acp");
+        assert_eq!(codex.label().as_ref(), "Codex");
+        assert!(codex.is_available_in_inkstone());
+        for legacy in ["NativeAgent", "TextThread"] {
+            let agent: Agent = serde_json::from_value(serde_json::json!(legacy)).unwrap();
+            assert!(agent.is_native());
+            assert!(!agent.is_available_in_inkstone());
+        }
+        for id in [
+            "codex",
+            "Codex",
+            "claude-acp",
+            "custom",
+            "github-copilot-cli",
+        ] {
+            assert!(!Agent::from(AgentId::new(id)).is_available_in_inkstone());
+        }
     }
 
     #[test]
