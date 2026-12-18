@@ -1,7 +1,7 @@
 use std::{cell::Cell, fmt, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 use acp_thread::{AcpThread, AcpThreadEvent, MentionUri, line_range_suffix};
-use agent::{ContextServerRegistry, ThreadStore};
+use agent::ThreadStore;
 use agent_client_protocol::v2::schema as acp_v2;
 use agent_servers::AgentServer;
 use agent_settings::UserAgentsMd;
@@ -995,7 +995,7 @@ pub struct CreateThreadOptions {
     /// Agent to use. Defaults to the panel's selected agent.
     pub agent: Option<Agent>,
     /// Model override, as `provider/model-id`. Only applied when the thread
-    /// uses the native Zed agent.
+    /// uses Codex.
     pub model: Option<String>,
     /// Working directories to attach to the new thread (e.g., the path of a
     /// freshly-created sibling worktree). When `None`, the thread inherits
@@ -1177,7 +1177,6 @@ pub struct AgentPanel {
     language_registry: Arc<LanguageRegistry>,
     thread_store: Entity<ThreadStore>,
     connection_store: Entity<AgentConnectionStore>,
-    context_server_registry: Entity<ContextServerRegistry>,
     focus_handle: FocusHandle,
     base_view: BaseView,
     last_created_entry_kind: AgentPanelEntryKind,
@@ -1485,9 +1484,6 @@ impl AgentPanel {
         let workspace_id = workspace.database_id();
         let workspace = workspace.weak_handle();
 
-        let context_server_registry =
-            cx.new(|cx| ContextServerRegistry::new(project.read(cx).context_server_store(), cx));
-
         let thread_store = ThreadStore::global(cx);
 
         let base_view = BaseView::Uninitialized;
@@ -1535,7 +1531,6 @@ impl AgentPanel {
             language_registry,
             connection_store,
             focus_handle: cx.focus_handle(),
-            context_server_registry,
             draft_thread: None,
             persist_selected_agent_task: Task::ready(()),
             retained_threads: HashMap::default(),
@@ -1651,10 +1646,6 @@ impl AgentPanel {
             window,
             cx,
         );
-    }
-
-    pub(crate) fn context_server_registry(&self) -> &Entity<ContextServerRegistry> {
-        &self.context_server_registry
     }
 
     pub fn is_visible(workspace: &Entity<Workspace>, cx: &App) -> bool {
@@ -4001,15 +3992,6 @@ impl AgentPanel {
         }
     }
 
-    pub(crate) fn active_native_agent_thread(&self, cx: &App) -> Option<Entity<agent::Thread>> {
-        match &self.base_view {
-            BaseView::AgentThread { conversation_view } => {
-                conversation_view.read(cx).as_native_thread(cx)
-            }
-            _ => None,
-        }
-    }
-
     fn set_base_view(
         &mut self,
         new_view: BaseView,
@@ -5499,7 +5481,7 @@ impl AgentPanel {
             let codex_icon = agent_server_store.read(cx).agent_icon(&Agent::codex().id());
 
             Rc::new(move |window, cx| {
-                Some(ContextMenu::build(window, cx, |menu, _window, cx| {
+                Some(ContextMenu::build(window, cx, |menu, _window, _cx| {
                     menu.context(focus_handle.clone())
                         .item(
                             ContextMenuEntry::new("Codex")
@@ -6325,9 +6307,9 @@ impl AgentPanel {
 mod tests {
     use super::*;
     use crate::NewWorktreeBranchTarget;
-    use crate::conversation_view::tests::{StubAgentServer, init_test};
+    use crate::conversation_view::tests::init_test;
     use crate::test_support::{
-        active_session_id, active_thread_id, open_thread_with_connection,
+        StubAgentServer, active_session_id, active_thread_id, open_thread_with_connection,
         open_thread_with_custom_connection, register_test_sidebar, send_message,
     };
     use acp_thread::{AgentConnection, StubAgentConnection, ThreadStatus};
@@ -6814,13 +6796,11 @@ mod tests {
             cx.new(|cx| AgentPanel::new(workspace, window, cx))
         });
 
-        panel_a.update_in(cx, |panel, window, cx| {
-            panel.open_external_thread_with_server(
-                Rc::new(StubAgentServer::default_response()),
-                window,
-                cx,
-            );
-        });
+        open_thread_with_custom_connection(
+            &panel_a,
+            StubAgentConnection::new().with_agent_id(Agent::codex().id()),
+            cx,
+        );
 
         cx.run_until_parked();
 
@@ -8750,7 +8730,7 @@ mod tests {
         }
 
         fn agent_id(&self) -> AgentId {
-            AgentId::new("delayed-selection")
+            AgentId::new("Test")
         }
 
         fn connect(
@@ -8762,7 +8742,10 @@ mod tests {
             let ready = self.ready.clone();
             cx.spawn(async move |_| {
                 ready.recv().await?;
-                Ok(Rc::new(StubAgentConnection::new()) as Rc<dyn AgentConnection>)
+                Ok(
+                    Rc::new(StubAgentConnection::new().with_agent_id("Test".into()))
+                        as Rc<dyn AgentConnection>,
+                )
             })
         }
 
@@ -8774,7 +8757,20 @@ mod tests {
     #[gpui::test]
     async fn test_add_selection_to_loading_thread(cx: &mut TestAppContext) {
         let (panel, mut cx) = setup_visible_panel(cx).await;
-        open_thread_with_connection(&panel, StubAgentConnection::new(), &mut cx);
+        panel.update_in(&mut cx, |panel, window, cx| {
+            panel.external_thread(
+                Some(Agent::Stub),
+                None,
+                None,
+                None,
+                None,
+                true,
+                AgentThreadSource::AgentPanel,
+                window,
+                cx,
+            );
+        });
+        cx.run_until_parked();
         let (workspace, project, previous) = panel.read_with(&cx, |panel, _cx| {
             (
                 panel.workspace.upgrade().expect("workspace must exist"),
@@ -10880,7 +10876,7 @@ mod tests {
     async fn test_background_thread_promoted_via_load(cx: &mut TestAppContext) {
         let (panel, mut cx) = setup_panel(cx).await;
 
-        let connection_a = StubAgentConnection::new();
+        let connection_a = StubAgentConnection::new().with_agent_id("Test".into());
         open_thread_with_connection(&panel, connection_a.clone(), &mut cx);
         send_message(&panel, &mut cx);
 
@@ -10898,7 +10894,7 @@ mod tests {
         cx.run_until_parked();
 
         // Open thread B — thread A goes to background.
-        let connection_b = StubAgentConnection::new();
+        let connection_b = StubAgentConnection::new().with_agent_id("Test".into());
         open_thread_with_connection(&panel, connection_b, &mut cx);
         send_message(&panel, &mut cx);
 
@@ -10951,7 +10947,10 @@ mod tests {
             panel.connection_store.update(cx, |store, cx| {
                 store.restart_connection(
                     Agent::codex(),
-                    Rc::new(StubAgentServer::new(SessionTrackingConnection::new())),
+                    Rc::new(
+                        StubAgentServer::new(SessionTrackingConnection::new())
+                            .with_connection_agent_id(),
+                    ),
                     cx,
                 );
             });
@@ -11130,7 +11129,7 @@ mod tests {
         let (panel, mut cx) = setup_panel(cx).await;
         let connection = StubAgentConnection::new()
             .with_supports_load_session(true)
-            .with_agent_id("loadable-stub".into())
+            .with_agent_id(Agent::codex().id())
             .with_telemetry_id("loadable-stub".into());
         let mut session_ids = Vec::new();
         let mut thread_ids = Vec::new();
@@ -11210,7 +11209,7 @@ mod tests {
         let (panel, mut cx) = setup_panel(cx).await;
         let connection = StubAgentConnection::new()
             .with_supports_load_session(true)
-            .with_agent_id("loadable-stub".into())
+            .with_agent_id(Agent::codex().id())
             .with_telemetry_id("loadable-stub".into());
         let mut session_ids = Vec::new();
 
@@ -11249,6 +11248,7 @@ mod tests {
     async fn test_disconnected_saved_input_is_not_evicted_as_idle(cx: &mut TestAppContext) {
         let (panel, mut cx) = setup_panel(cx).await;
         let connection = StubAgentConnection::new()
+            .with_agent_id(Agent::codex().id())
             .with_receipt_submissions(true)
             .with_supports_load_session(true);
         open_thread_with_custom_connection(&panel, connection.clone(), &mut cx);
@@ -11292,7 +11292,7 @@ mod tests {
         let (panel, mut cx) = setup_panel(cx).await;
         let connection = StubAgentConnection::new()
             .with_supports_load_session(true)
-            .with_agent_id("loadable-stub".into())
+            .with_agent_id(Agent::codex().id())
             .with_telemetry_id("loadable-stub".into());
         let (session_id, thread_id) =
             open_generating_thread_with_loadable_connection(&panel, &connection, &mut cx);
@@ -11331,7 +11331,7 @@ mod tests {
     ) {
         let (panel, mut cx) = setup_panel(cx).await;
 
-        let non_loadable_connection = StubAgentConnection::new();
+        let non_loadable_connection = StubAgentConnection::new().with_agent_id("Test".into());
         let (_non_loadable_session_id, non_loadable_thread_id) =
             open_idle_thread_with_non_loadable_connection(
                 &panel,
@@ -11341,7 +11341,7 @@ mod tests {
 
         let loadable_connection = StubAgentConnection::new()
             .with_supports_load_session(true)
-            .with_agent_id("loadable-stub".into())
+            .with_agent_id(Agent::codex().id())
             .with_telemetry_id("loadable-stub".into());
         let mut loadable_session_ids = Vec::new();
         let mut loadable_thread_ids = Vec::new();
@@ -13110,7 +13110,7 @@ mod tests {
         let stub_agent = Agent::Custom { id: "Test".into() };
 
         // Open thread A and send a message so it is retained.
-        let connection_a = StubAgentConnection::new();
+        let connection_a = StubAgentConnection::new().with_agent_id(stub_agent.id());
         connection_a.set_next_prompt_updates(vec![acp::SessionUpdate::AgentMessageChunk(
             acp::ContentChunk::new("response a".into()),
         )]);
@@ -13125,12 +13125,8 @@ mod tests {
         });
 
         // Open thread B with a different agent — thread A goes to retained.
-        let custom_agent = Agent::Custom {
-            id: "my-custom-agent".into(),
-        };
-        let connection_b = StubAgentConnection::new()
-            .with_agent_id("my-custom-agent".into())
-            .with_telemetry_id("my-custom-agent".into());
+        let custom_agent = Agent::codex();
+        let connection_b = StubAgentConnection::new().with_agent_id(custom_agent.id());
         connection_b.set_next_prompt_updates(vec![acp::SessionUpdate::AgentMessageChunk(
             acp::ContentChunk::new("response b".into()),
         )]);
@@ -13412,7 +13408,7 @@ mod tests {
 
     impl AgentConnection for DisassociationTrackingConnection {
         fn agent_id(&self) -> AgentId {
-            agent::ZED_AGENT_ID.clone()
+            Agent::Stub.id()
         }
 
         fn telemetry_id(&self) -> SharedString {
@@ -13579,7 +13575,7 @@ mod tests {
             panel.connection_store.update(cx, |store, cx| {
                 store.restart_connection(
                     Agent::Stub,
-                    Rc::new(StubAgentServer::new(connection.clone())),
+                    Rc::new(StubAgentServer::new(connection.clone()).with_connection_agent_id()),
                     cx,
                 );
             });

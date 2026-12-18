@@ -191,7 +191,23 @@ impl AgentConnectionStore {
     ) -> Entity<AgentConnectionEntry> {
         // Old workspace and import records may still refer to other agents.
         // Never resume them with different credentials or a different backend.
-        if !key.is_available_in_inkstone() || self.project.read(cx).is_via_collab() {
+        let allowed = key.is_available_in_inkstone() && key.id() == server.agent_id();
+        #[cfg(any(test, feature = "test-support"))]
+        let allowed = allowed || matches!(key, Agent::Stub);
+        // Unit tests inject in-memory servers for reconnect and multi-thread
+        // scenarios. Both production server types still follow the real policy.
+        #[cfg(test)]
+        let allowed = allowed
+            || (key.id() == server.agent_id()
+                && server
+                    .clone()
+                    .downcast::<agent_servers::CustomAgentServer>()
+                    .is_none()
+                && server
+                    .clone()
+                    .downcast::<agent::NativeAgentServer>()
+                    .is_none());
+        if !allowed || self.project.read(cx).is_via_collab() {
             return cx.new(|_| AgentConnectionEntry::Error {
                 error: LoadError::Other("This session is unavailable in Inkstone. Open a local or SSH project and start a Codex thread.".into()),
             });
@@ -412,14 +428,18 @@ mod tests {
         fs.insert_tree("/project", serde_json::json!({})).await;
         let project = Project::test(fs, [Path::new("/project")], cx).await;
         let store = cx.new(|cx| AgentConnectionStore::new(project, cx));
-        for key in [
-            Agent::NativeAgent,
-            Agent::from(project::AgentId::new("claude-acp")),
+        for (key, server_id) in [
+            (Agent::NativeAgent, Agent::NativeAgent.id()),
+            (
+                Agent::from(project::AgentId::new("claude-acp")),
+                project::AgentId::new("claude-acp"),
+            ),
+            (Agent::codex(), project::AgentId::new("claude-acp")),
         ] {
             let entry = store.update(cx, |store, cx| {
                 store.request_connection(
                     key.clone(),
-                    Rc::new(StubAgentServer::new(StubAgentConnection::new())),
+                    Rc::new(agent_servers::CustomAgentServer::new(server_id)),
                     cx,
                 )
             });

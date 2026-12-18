@@ -11228,7 +11228,7 @@ pub(crate) mod tests {
         let connection_store =
             cx.update(|_window, cx| cx.new(|cx| AgentConnectionStore::new(project.clone(), cx)));
 
-        let agent_key = Agent::Custom { id: "Test".into() };
+        let agent_key = Agent::from(agent.agent_id());
 
         let conversation_view = cx.update(|window, cx| {
             cx.new(|cx| {
