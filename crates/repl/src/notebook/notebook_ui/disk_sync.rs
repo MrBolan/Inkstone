@@ -258,6 +258,7 @@ impl NotebookEditor {
         self.selected_cell_index = selected_cell_index.min(self.cell_order.len().saturating_sub(1));
         self.cell_list.reset(self.cell_order.len());
         self.cell_list.scroll_to(scroll_top);
+        self.clear_cell_history();
         if replaced_focused_cell {
             self.notebook_mode = NotebookMode::Command;
             window.focus(&self.focus_handle, cx);
@@ -333,7 +334,7 @@ impl NotebookEditor {
 }
 
 #[cfg(test)]
-mod tests {
+pub(in crate::notebook::notebook_ui) mod tests {
     use super::*;
     use gpui::{TestAppContext, VisualTestContext};
     use project::{FakeFs, Fs as _, ProjectItem as _};
@@ -344,7 +345,10 @@ mod tests {
     const NOTEBOOK_PATH: &str = path!("/notebooks/test.ipynb");
 
     /// A notebook with one code cell per source, in a format with or without ids.
-    fn notebook_json(sources: &[&str], with_ids: bool) -> String {
+    pub(in crate::notebook::notebook_ui) fn notebook_json(
+        sources: &[&str],
+        with_ids: bool,
+    ) -> String {
         let cells = sources
             .iter()
             .enumerate()
@@ -371,7 +375,7 @@ mod tests {
         .to_string()
     }
 
-    async fn open_notebook(
+    pub(in crate::notebook::notebook_ui) async fn open_notebook(
         contents: String,
         cx: &mut TestAppContext,
     ) -> (
@@ -417,7 +421,10 @@ mod tests {
         cx.run_until_parked();
     }
 
-    fn sources(notebook: &Entity<NotebookEditor>, cx: &VisualTestContext) -> Vec<String> {
+    pub(in crate::notebook::notebook_ui) fn sources(
+        notebook: &Entity<NotebookEditor>,
+        cx: &VisualTestContext,
+    ) -> Vec<String> {
         notebook.read_with(cx, |notebook, cx| {
             notebook
                 .cell_order
@@ -427,7 +434,7 @@ mod tests {
         })
     }
 
-    fn cell_editor(
+    pub(in crate::notebook::notebook_ui) fn cell_editor(
         notebook: &Entity<NotebookEditor>,
         index: usize,
         cx: &VisualTestContext,
@@ -440,7 +447,7 @@ mod tests {
         })
     }
 
-    fn edit_cell(
+    pub(in crate::notebook::notebook_ui) fn edit_cell(
         notebook: &Entity<NotebookEditor>,
         index: usize,
         text: &str,
@@ -451,7 +458,10 @@ mod tests {
         });
     }
 
-    fn state(notebook: &Entity<NotebookEditor>, cx: &VisualTestContext) -> (bool, bool) {
+    pub(in crate::notebook::notebook_ui) fn state(
+        notebook: &Entity<NotebookEditor>,
+        cx: &VisualTestContext,
+    ) -> (bool, bool) {
         notebook.read_with(cx, |notebook, cx| {
             (Item::is_dirty(notebook, cx), notebook.has_conflict(cx))
         })
