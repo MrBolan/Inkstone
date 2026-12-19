@@ -33,6 +33,8 @@ script/build-inkstone-mac
 open target/Inkstone.app
 ```
 
+The macOS build fetches Symbols Nerd Font Mono 3.4.0 from the official Nerd Fonts release for terminal icons. It verifies the archive and the extracted files with SHA-256, then reuses the verified files offline. For direct Cargo builds, run `python3 script/prepare-inkstone-font` first to include the icons. The font stays out of Git. See the [font notes](assets/fonts/nerd-symbols/SOURCE.md) before distributing a compiled app.
+
 The script leaves existing apps untouched. For a rebuild, pass a new output path such as `script/build-inkstone-mac "$HOME/Applications/Inkstone-test.app"`. Set `INKSTONE_PROFILE=dev` for a debug build. Inkstone does not install upstream updates. Rebuild from a newer commit to update it.
 
 ## Development

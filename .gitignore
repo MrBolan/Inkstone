@@ -26,6 +26,9 @@
 .wrangler
 .perf-runs
 /assets/*licenses.*
+/assets/fonts/nerd-symbols/*.ttf
+/assets/fonts/nerd-symbols/LICENSE
+/assets/fonts/nerd-symbols/README.md
 /crates/collab/seed.json
 /crates/theme/schemas/theme.json
 /crates/zed/resources/flatpak/flatpak-cargo-sources.json

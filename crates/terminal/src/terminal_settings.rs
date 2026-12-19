@@ -24,7 +24,8 @@ pub struct TerminalSettings {
     pub working_directory: WorkingDirectory,
     pub font_size: Option<Pixels>, // todo(settings_refactor) can be non-optional...
     pub font_family: Option<FontFamilyName>,
-    pub font_fallbacks: Option<FontFallbacks>,
+    #[serde(default)]
+    pub font_fallbacks: FontFallbacks,
     pub font_features: Option<FontFeatures>,
     pub font_weight: Option<FontWeight>,
     pub line_height: TerminalLineHeight,
@@ -78,6 +79,21 @@ fn settings_shell_to_task_shell(shell: settings::Shell) -> Shell {
     }
 }
 
+fn terminal_font_fallbacks(configured: Option<&[FontFamilyName]>) -> FontFallbacks {
+    const SYMBOLS: &str = "Symbols Nerd Font Mono";
+    // Resolve inheritance once when settings change. Keep explicit fallbacks
+    // ahead of the symbol font and leave the editor's font list untouched.
+    let mut families: Vec<_> = configured
+        .unwrap_or_default()
+        .iter()
+        .map(|family| family.0.to_string())
+        .collect();
+    if !families.iter().any(|family| family == SYMBOLS) {
+        families.push(SYMBOLS.into());
+    }
+    FontFallbacks::from_fonts(families)
+}
+
 impl settings::Settings for TerminalSettings {
     fn from_settings(content: &settings::SettingsContent) -> Self {
         let user_content = content.terminal.clone().unwrap();
@@ -89,14 +105,12 @@ impl settings::Settings for TerminalSettings {
             working_directory: project_content.working_directory.unwrap(),
             font_size: user_content.font_size.map(|s| s.into_gpui()),
             font_family: user_content.font_family,
-            font_fallbacks: user_content.font_fallbacks.map(|fallbacks| {
-                FontFallbacks::from_fonts(
-                    fallbacks
-                        .into_iter()
-                        .map(|family| family.0.to_string())
-                        .collect(),
-                )
-            }),
+            font_fallbacks: terminal_font_fallbacks(
+                user_content
+                    .font_fallbacks
+                    .as_deref()
+                    .or(content.theme.buffer_font_fallbacks.as_deref()),
+            ),
             font_features: user_content.font_features.map(|f| f.into_gpui()),
             font_weight: user_content.font_weight.map(|w| w.into_gpui()),
             line_height: user_content.line_height.unwrap(),
@@ -173,6 +187,33 @@ mod tests {
         LocalSettingsKind, LocalSettingsPath, SettingsLocation, SettingsStore, WorktreeId,
     };
     use util::rel_path::rel_path;
+
+    #[gpui::test]
+    fn inkstone_terminal_preserves_fallback_order(cx: &mut gpui::App) {
+        let mut store = SettingsStore::new(cx, &settings::default_settings());
+        let symbols = "Symbols Nerd Font Mono";
+        for (json, expected) in [
+            (r#"{}"#, vec![symbols]),
+            (
+                r#"{"buffer_font_fallbacks":["Custom"]}"#,
+                vec!["Custom", symbols],
+            ),
+            (
+                r#"{"buffer_font_fallbacks":["Custom"],"terminal":{"font_fallbacks":["First"]}}"#,
+                vec!["First", symbols],
+            ),
+            (
+                r#"{"terminal":{"font_fallbacks":["Symbols Nerd Font Mono","Second"]}}"#,
+                vec![symbols, "Second"],
+            ),
+        ] {
+            store
+                .set_user_settings(json, cx)
+                .expect("font settings must parse");
+            let settings = store.get::<TerminalSettings>(None);
+            assert_eq!(settings.font_fallbacks.fallback_list(), expected);
+        }
+    }
 
     fn path_regexes<'a>(store: &'a SettingsStore, path: Option<&str>) -> &'a [String] {
         &store

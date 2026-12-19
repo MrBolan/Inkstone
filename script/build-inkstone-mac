@@ -21,6 +21,7 @@ export CARGO_PROFILE_RELEASE_FAST_DEBUG=0 CARGO_PROFILE_RELEASE_FAST_STRIP=symbo
 # Use macOS Keychain with Inkstone's namespace, local Git and manual updates.
 # Only ZED_BUNDLE=true expects a Git executable shipped inside the bundle.
 export ZED_BUNDLE=local
+python3 script/prepare-inkstone-font
 mkdir -p "$(dirname "$dest")"
 staging="$(mktemp -d "$(dirname "$dest")/.inkstone.XXXXXXXX")"
 trap 'rm -rf -- "$staging"' EXIT
@@ -37,6 +38,8 @@ resources=crates/zed/resources
 mkdir -p "$contents/MacOS" "$contents/Resources" "$staging/Inkstone.iconset"
 cp "$CARGO_TARGET_DIR/$output/zed" "$CARGO_TARGET_DIR/$output/cli" "$contents/MacOS/"
 cp "$resources/Document.icns" "$contents/Resources/"
+mkdir -p "$contents/Resources/Licenses/NerdFonts"
+cp assets/fonts/nerd-symbols/{LICENSE,README.md,SOURCE.md} "$contents/Resources/Licenses/NerdFonts/"
 cp "$resources/app-icon-inkstone.png" "$staging/Inkstone.iconset/icon_512x512.png"
 cp "$resources/app-icon-inkstone@2x.png" "$staging/Inkstone.iconset/icon_512x512@2x.png"
 for size in 16 32 128 256; do

@@ -33,6 +33,8 @@ script/build-inkstone-mac
 open target/Inkstone.app
 ```
 
+macOS 构建脚本会从 Nerd Fonts 官方发行页下载终端图标字体 Symbols Nerd Font Mono 3.4.0，校验压缩包和提取文件的 SHA-256，之后可离线复用校验通过的文件。直接使用 Cargo 构建时，可先运行 `python3 script/prepare-inkstone-font` 加入图标。字体文件不会提交到 Git。公开分发编译好的应用前，请先核对[字体授权说明](assets/fonts/nerd-symbols/SOURCE.md)。
+
 构建脚本会在本地签名，遇到同名应用时会停止。再次构建可指定新路径，例如 `script/build-inkstone-mac "$HOME/Applications/Inkstone-test.app"`。需要调试版时设置 `INKSTONE_PROFILE=dev`。如需更新，请拉取最新源码并重新构建。
 
 ## 开发与图标

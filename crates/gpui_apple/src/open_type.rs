@@ -21,7 +21,7 @@ use core_text::{
         kCTFontFeatureSettingsAttribute,
     },
 };
-use font_kit::font::Font as FontKitFont;
+use font_kit::{font::Font as FontKitFont, sources::mem::MemSource};
 use gpui::{FontFallbacks, FontFeatures};
 use objc2_core_text::{kCTFontOpenTypeFeatureTag, kCTFontOpenTypeFeatureValue};
 
@@ -29,6 +29,7 @@ pub fn apply_features_and_fallbacks(
     font: &mut FontKitFont,
     features: &FontFeatures,
     fallbacks: Option<&FontFallbacks>,
+    memory_source: &MemSource,
 ) -> anyhow::Result<()> {
     unsafe {
         let mut keys = vec![kCTFontFeatureSettingsAttribute];
@@ -37,7 +38,7 @@ pub fn apply_features_and_fallbacks(
             && !fallbacks.fallback_list().is_empty()
         {
             keys.push(kCTFontCascadeListAttribute);
-            values.push(generate_fallback_array(fallbacks, font));
+            values.push(generate_fallback_array(fallbacks, font, memory_source));
         }
         let attrs = CFDictionaryCreate(
             kCFAllocatorDefault,
@@ -102,13 +103,28 @@ fn generate_feature_array(features: &FontFeatures) -> CFMutableArrayRef {
     }
 }
 
-fn generate_fallback_array(fallbacks: &FontFallbacks, font: &mut FontKitFont) -> CFMutableArrayRef {
+fn generate_fallback_array(
+    fallbacks: &FontFallbacks,
+    font: &mut FontKitFont,
+    memory_source: &MemSource,
+) -> CFMutableArrayRef {
     unsafe {
         let symbolic_traits = font.native_font().symbolic_traits();
         let all_traits = font.native_font().all_traits();
 
         let fallback_array = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
         for user_fallback in fallbacks.fallback_list() {
+            // CoreText cannot look up in-memory fonts by family name. A single
+            // face needs no style matching, so pass its descriptor directly.
+            if let Ok(family) = memory_source.select_family_by_name(user_fallback)
+                && let [face] = family.fonts()
+                && let Ok(fallback) = face.load()
+            {
+                let descriptor = fallback.native_font().copy_descriptor();
+                CFArrayAppendValue(fallback_array, descriptor.as_concrete_TypeRef() as _);
+                continue;
+            }
+
             let name = CFString::from(user_fallback.as_str());
 
             let traits_keys = [kCTFontWeightTrait, kCTFontSlantTrait];

@@ -1,0 +1,67 @@
+#!/usr/bin/env python3
+"""Prepare the terminal fallback for a local Inkstone build."""
+
+import hashlib
+import io
+from pathlib import Path
+import subprocess
+import tempfile
+import zipfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+DEST = ROOT / "assets/fonts/nerd-symbols"
+URL = "https://github.com/ryanoasis/nerd-fonts/releases/download/v3.4.0/NerdFontsSymbolsOnly.zip"
+# Nerd Fonts v3.4.0 SHA-256.txt, followed by the exact files used from this archive.
+ARCHIVE_SHA256 = "8e617904b980fe3648a4b116808788fe50c99d2d495376cb7c0badbd8a564c47"
+FILES = {
+    "SymbolsNerdFontMono-Regular.ttf": "f0f624d9b474bea1662cf7e862d44aebe1ae1f6c7f9cb7a0ca5d0e5ac9561c60",
+    "LICENSE": "84a7a98c82140fb12c37fe42b93805baa16024cb3e5acc599b7ffe612c55d847",
+    "README.md": "fe99d2a2668b0ad65aa540a2297c5ebdcb6a123d5b85a0ed747bfe3222a85c5c",
+}
+
+
+def verified(path):
+    return (
+        not path.is_symlink()
+        and path.is_file()
+        and hashlib.sha256(path.read_bytes()).hexdigest() == FILES[path.name]
+    )
+
+
+def prepare(dest, scratch):
+    if dest.is_symlink():
+        raise SystemExit(f"Refusing to write through a symlink at {dest}")
+    missing = [name for name in FILES if not verified(dest / name)]
+    if not missing:
+        return
+
+    print("Fetching Symbols Nerd Font Mono v3.4.0 for this local build", flush=True)
+    archive = subprocess.check_output([
+        "curl", "-q", "--fail", "--silent", "--show-error", "--location",
+        "--proto", "=https", "--proto-redir", "=https", "--retry", "2",
+        "--max-time", "90", "--max-filesize", "4194304", URL,
+    ])
+    if hashlib.sha256(archive).hexdigest() != ARCHIVE_SHA256:
+        raise SystemExit("Nerd Fonts archive failed SHA-256 verification")
+
+    dest.mkdir(parents=True, exist_ok=True)
+    # Keep partial downloads outside the embedded asset tree even after an interruption.
+    scratch.mkdir(exist_ok=True)
+    with zipfile.ZipFile(io.BytesIO(archive)) as package, tempfile.TemporaryDirectory(
+        dir=scratch
+    ) as staging:
+        for name in missing:
+            path = Path(staging) / name
+            path.write_bytes(package.read(name))
+            if not verified(path):
+                raise SystemExit(f"Nerd Fonts {name} failed SHA-256 verification")
+        for name in missing:
+            (Path(staging) / name).replace(dest / name)
+
+
+if __name__ == "__main__":
+    try:
+        prepare(DEST, ROOT / ".build")
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"Could not prepare terminal font: {error}") from error

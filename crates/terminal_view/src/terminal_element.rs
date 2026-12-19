@@ -1205,12 +1205,6 @@ impl Element for TerminalElement {
                     |font_family| font_family.0.clone().into(),
                 );
 
-                let font_fallbacks = terminal_settings
-                    .font_fallbacks
-                    .as_ref()
-                    .or(settings.buffer_font.fallbacks.as_ref())
-                    .cloned();
-
                 let font_features = terminal_settings
                     .font_features
                     .as_ref()
@@ -1252,7 +1246,7 @@ impl Element for TerminalElement {
                     font_family,
                     font_features,
                     font_weight,
-                    font_fallbacks,
+                    font_fallbacks: Some(terminal_settings.font_fallbacks.clone()),
                     font_size: font_size.into(),
                     font_style: FontStyle::Normal,
                     line_height: px(line_height).into(),

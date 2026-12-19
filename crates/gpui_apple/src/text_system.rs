@@ -314,7 +314,7 @@ impl AppleTextSystemState {
         for font in family.fonts() {
             let mut font = font.load()?;
 
-            apply_features_and_fallbacks(&mut font, features, fallbacks)?;
+            apply_features_and_fallbacks(&mut font, features, fallbacks, &self.memory_source)?;
             // This block contains a precautionary fix to guard against loading fonts
             // that might cause panics due to `.unwrap()`s up the chain.
             {
@@ -895,6 +895,62 @@ mod tests {
         let state = fonts.0.read();
         assert!(!state.is_emoji(monochrome_id));
         assert!(state.is_emoji(color_id));
+    }
+
+    #[test]
+    fn single_face_fallback_resolves_an_in_memory_font() -> anyhow::Result<()> {
+        let fonts = AppleTextSystem::new();
+        fonts.add_fonts(vec![
+            std::borrow::Cow::Borrowed(include_bytes!("../../gpui/test_fonts/GpuiTestColor.ttf")),
+            std::borrow::Cow::Borrowed(include_bytes!(
+                "../../../assets/fonts/lilex/Lilex-Regular.ttf"
+            )),
+        ])?;
+        // The test font has only 'A' and 'm'. Lilex must supply the missing 'x'.
+        let mut primary = font("GpuiTestColor");
+        primary.fallbacks = Some(FontFallbacks::from_fonts(vec!["Lilex".into()]));
+        let font_id = fonts.font_id(&primary)?;
+        let layout = fonts.layout_line("x", px(16.), &[FontRun { font_id, len: 1 }]);
+        let run = layout.runs.first().expect("expected a fallback run");
+        assert_eq!(fonts.0.read().fonts[run.font_id.0].family_name(), "Lilex");
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires python3 script/prepare-inkstone-font"]
+    fn inkstone_terminal_uses_bundled_symbols_for_missing_glyphs() -> anyhow::Result<()> {
+        let fonts = AppleTextSystem::new();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../assets/fonts/nerd-symbols/SymbolsNerdFontMono-Regular.ttf");
+        fonts.add_fonts(vec![
+            std::borrow::Cow::Borrowed(include_bytes!(
+                "../../../assets/fonts/lilex/Lilex-Regular.ttf"
+            )),
+            std::borrow::Cow::Owned(std::fs::read(path)?),
+        ])?;
+        let symbols = "Symbols Nerd Font Mono";
+        let mut primary = font("Lilex");
+        primary.features = FontFeatures::disable_ligatures();
+        primary.fallbacks = Some(FontFallbacks::from_fonts(vec![symbols.into()]));
+        let font_id = fonts.font_id(&primary)?;
+        for (text, expected) in [
+            ("m", "Lilex"),
+            ("\u{f418}", symbols),
+            ("\u{f0548}", symbols),
+        ] {
+            let layout = fonts.layout_line(
+                text,
+                px(16.),
+                &[FontRun {
+                    font_id,
+                    len: text.len(),
+                }],
+            );
+            let run = layout.runs.first().expect("expected a shaped run");
+            assert_eq!(fonts.0.read().fonts[run.font_id.0].family_name(), expected);
+            assert_ne!(run.glyphs.first().expect("expected a glyph").id, GlyphId(0));
+        }
+        Ok(())
     }
 
     #[test]
